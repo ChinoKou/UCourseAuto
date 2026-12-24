@@ -12,11 +12,12 @@ UCourseAuto is an automated protocol client for completing courseware on the ULe
 - Quiz answering (automatic solution lookup and submission)
 - Document reading simulation
 - Plain text page completion
-- Customizable study durations (independent duration and random jitter per type, such as documents and questions)
-- Configurable cooling intervals between sections
-- Multi-account management with fast switching
+- Customizable study durations (independent duration ranges and random jitter for quizzes, documents, and plain text)
+- Configurable cooling intervals between sections (non-linear continuous slider with keyboard stepping on Web)
+- Multi-account management with fast switching and custom site configuration (Web)
 - Anti-detection mode (experimental)
-- Five-level courseware tree visual configuration (Course, Textbook, Chapter, Section, Page), supporting hierarchical selection and row-level removal
+- Five-level courseware tree management (Course, Textbook, Chapter, Section, Page), supporting search and filters, hierarchical selection, row-level removal, and 5-second undo (Web)
+- Live execution dashboard and controls (Web provides queue duration estimates, real-time activity logs, failed section review and retry, screen wake lock, `Ctrl/⌘ + K` command palette, and Light/Dark/System themes)
 - Supported sites: ULearning Main Site https://www.ulearning.cn Dongguan University of Technology https://lms.dgut.edu.cn
 
 About the main site: the maintainer has no main-site data available for debugging, so main-site availability cannot be continuously verified — PRs are welcome
@@ -25,13 +26,13 @@ About the main site: the maintainer has no main-site data available for debuggin
 
 ### 1. Web Version
 
-A pure static frontend application deployed on Cloudflare Pages. All network requests are sent directly from your browser to the ULearning platform, with no backend server involved and no development environment required.
+A pure static frontend application hosted on Netlify and Cloudflare Pages. All network requests are sent directly from your browser to the ULearning platform, with no backend server involved and no development environment required. The unified three-column workspace brings together multi-course switching, incremental courseware import with inline diagnostics, five-level tree filtering and selection, and real-time execution controls, with full mobile touch support.
 
 Open any of the following sites in a modern browser to enter the workbench:
 
-- https://ucourseauto.chinokou.me
-- https://uca.chinokou.me
-- https://ucourseauto.pages.dev
+- https://ucourseauto.chinokou.me (Primary, Netlify)
+- https://uca.chinokou.me (Mirror, Cloudflare Pages)
+- https://ucourseauto.pages.dev (Mirror, Cloudflare Pages)
 
 <details>
 <summary>Local Development and Build</summary>
@@ -119,7 +120,7 @@ The repository is organized into two subprojects:
 
 ## Configuration and Storage
 
-- **Web Version**: All data is stored in the browser's `localStorage`. Configuration is stored under `ucourse_config`. Data remains strictly in the local browser; clearing browser cache or site data resets the configuration.
+- **Web Version**: All data is stored in the browser's `localStorage`. Account and courseware settings are saved under `ucourse_config`, and theme settings under `ucourse_theme`. Data remains strictly in the local browser; clearing browser cache or site data resets the configuration.
 - **CLI Version**: Runtime data is created under the `cli/ucourse_data/` directory:
   - `ucourse_config.json`: Configuration file stored as plain JSON. Account passwords are saved in plain text; keep the `ucourse_data/` directory private and do not share it.
   - `ucourse_logs/`: Directory for runtime execution logs.
@@ -127,7 +128,7 @@ The repository is organized into two subprojects:
 
 ## Anti-Detection Mode (Optional, Off by Default)
 
-Enable "Anti-detection" in the courseware settings or the execution console. Once enabled, reporting for each textbook is processed in two stages:
+Enable "Anti-detection" in the Web execution control panel or the CLI settings. Once enabled, reporting for each textbook is processed in two stages:
 
 1. Stage 1: Report all pages with a study time of 0. Based on observation of platform frontend behavior, querying a newly completed textbook triggers the platform's information endpoint, which initiates courseware detection; with 0 duration recorded on the platform side at this point, the detection can be short-circuited.
 2. Stage 2: Report actual study time. After completion is marked by the platform, actual study durations are submitted.
