@@ -328,6 +328,13 @@
           width: 48%;
         }
       }
+
+      iframe#nl-badge-frame,
+      iframe[title="Powered by Netlify"] {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
     </style>
   </head>
   <body>
@@ -367,6 +374,7 @@
       </div>
     </div>
     <div id="root"></div>
+    <template id="nl-badge-frame"></template>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

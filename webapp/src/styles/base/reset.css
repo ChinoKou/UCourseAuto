@@ -113,3 +113,10 @@ a {
     scroll-behavior: auto !important;
   }
 }
+
+iframe#nl-badge-frame,
+iframe[title="Powered by Netlify"] {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
