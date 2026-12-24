@@ -1,50 +1,46 @@
-/* 按钮: 通用按钮、图标按钮与转圈 */
+/* 按钮: 克制高对比主按钮、干练次级按钮与图标按钮 */
 .uc-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 7px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   font-family: var(--font-sans);
-  font-weight: 650;
+  font-weight: 600;
   line-height: 1;
   white-space: nowrap;
   transition:
-    background 0.18s ease,
-    border-color 0.18s ease,
-    color 0.18s ease,
-    transform 0.16s var(--ease-out),
-    box-shadow 0.2s ease;
-}
-
-.uc-btn:hover:not(:disabled) {
-  transform: translateY(-1px);
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease,
+    transform 0.12s var(--ease-out),
+    box-shadow 0.15s ease;
 }
 
 .uc-btn:active:not(:disabled) {
-  transform: translateY(0) scale(0.985);
+  transform: scale(0.985);
 }
 
 .uc-btn:disabled {
-  opacity: 0.42;
+  opacity: 0.45;
 }
 
 .uc-btn--sm {
-  height: 36px;
-  padding: 0 14px;
-  font-size: 12.5px;
-}
-
-.uc-btn--md {
-  height: 42px;
-  padding: 0 18px;
+  height: 34px;
+  padding: 0 12px;
   font-size: 13px;
 }
 
+.uc-btn--md {
+  height: 38px;
+  padding: 0 15px;
+  font-size: 13.5px;
+}
+
 .uc-btn--lg {
-  height: 50px;
-  padding: 0 22px;
+  height: 44px;
+  padding: 0 18px;
   border-radius: var(--radius-md);
   font-size: 14px;
 }
@@ -54,37 +50,35 @@
 }
 
 .uc-btn--primary {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.14), transparent 48%),
-    linear-gradient(135deg, var(--accent), var(--accent-strong));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 95%, #fff 5%), var(--accent));
+  border-color: color-mix(in srgb, var(--accent-strong) 82%, transparent);
   color: var(--accent-ink);
-  border-color: color-mix(in srgb, var(--accent) 80%, black);
-  box-shadow: var(--shadow-accent);
+  box-shadow: var(--shadow-accent), inset 0 1px 0 rgba(255, 255, 255, 0.2);
 }
 
 .uc-btn--primary:hover:not(:disabled) {
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.2), transparent 48%),
-    linear-gradient(135deg, var(--accent-2), var(--accent));
-  box-shadow: 0 22px 48px -18px color-mix(in srgb, var(--accent) 64%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-2) 95%, #fff 5%), var(--accent-2));
+  box-shadow:
+    0 2px 10px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
 }
 
 .uc-btn--secondary {
-  background: var(--surface-strong);
+  background: var(--surface-solid);
   border-color: var(--line-strong);
   color: var(--ink);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-xs);
 }
 
 .uc-btn--secondary:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 38%, var(--line-strong));
-  background: var(--surface-solid);
+  background: var(--surface-hover);
+  border-color: color-mix(in srgb, var(--ink-3) 34%, var(--line-strong));
 }
 
 .uc-btn--ghost {
   background: transparent;
-  color: var(--ink-2);
   border-color: transparent;
+  color: var(--ink-2);
 }
 
 .uc-btn--ghost:hover:not(:disabled) {
@@ -94,13 +88,24 @@
 
 .uc-btn--danger {
   background: var(--danger-soft);
-  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 28%, transparent);
   color: var(--danger);
 }
 
 .uc-btn--danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
-  border-color: color-mix(in srgb, var(--danger) 48%, transparent);
+  border-color: color-mix(in srgb, var(--danger) 44%, transparent);
+}
+
+.uc-btn--quiet {
+  background: var(--surface-muted);
+  border-color: transparent;
+  color: var(--ink-2);
+}
+
+.uc-btn--quiet:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--ink);
 }
 
 .uc-btn__icon,
@@ -113,6 +118,7 @@
 .uc-btn__label {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -127,9 +133,9 @@
   background: transparent;
   color: var(--ink-3);
   transition:
-    background 0.18s ease,
-    color 0.18s ease,
-    border-color 0.18s ease;
+    background-color 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .uc-icon-btn:hover:not(:disabled) {
@@ -138,8 +144,8 @@
 }
 
 .uc-icon-btn--sm {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: var(--radius-xs);
 }
 
@@ -149,8 +155,8 @@
 
 .uc-spinner {
   display: inline-block;
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   flex: none;
   border: 2px solid currentColor;
   border-right-color: transparent;

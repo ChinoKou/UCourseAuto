@@ -95,7 +95,8 @@ export function ServerSelect({
         onClick={onManage}
         hidden={!showManage}
       >
-        <IconPlus size={18} stroke={2} />
+        <IconPlus size={15} stroke={2.1} />
+        <span>管理</span>
       </button>
     </div>
   );

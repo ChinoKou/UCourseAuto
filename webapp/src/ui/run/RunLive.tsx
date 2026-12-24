@@ -1,13 +1,23 @@
 import {
-  IconAlertCircle,
+  IconAlertTriangle,
   IconCheck,
-  IconFlame,
+  IconCircleCheck,
+  IconClock,
+  IconInfoCircle,
   IconPlayerStop,
+  IconShieldCheck,
 } from "@tabler/icons-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useId, useState } from "react";
 
+import { formatDurationCompact } from "@/logic/courseware/estimate";
 import type { CoursewareSummary } from "@/logic/courseware/statistics";
-import type { AntiDetectionStage, RunProgress } from "@/schema/domain/progress";
+import type {
+  AntiDetectionStage,
+  CooldownState,
+  RunActivityEvent,
+  RunProgress,
+} from "@/schema/domain/progress";
 import { AnimatedNumber } from "@/ui/common/AnimatedNumber";
 import { Button } from "@/ui/common/Button";
 
@@ -15,248 +25,334 @@ interface AntiStageItem {
   value: AntiDetectionStage;
   stepNumber: string;
   label: string;
-  sub: string;
 }
 
 const ANTI_STAGES: ReadonlyArray<AntiStageItem> = [
-  {
-    value: "zeroDuration",
-    stepNumber: "01",
-    label: "零时长记录",
-    sub: "完成状态预报",
-  },
-  {
-    value: "trigger",
-    stepNumber: "02",
-    label: "触发平台检测",
-    sub: "发起检测请求",
-  },
-  {
-    value: "realDuration",
-    stepNumber: "03",
-    label: "写回真实时长",
-    sub: "时间戳最终同步",
-  },
+  { value: "zeroDuration", stepNumber: "01", label: "零时长预报" },
+  { value: "trigger", stepNumber: "02", label: "触发检测" },
+  { value: "realDuration", stepNumber: "03", label: "写回时长" },
 ];
 
 const percentOf = (value: number, total: number): number =>
   total === 0 ? 0 : Math.round((value / total) * 100);
+
+const formatClock = (timestamp: number): string => {
+  const date = new Date(timestamp);
+  const pad = (v: number): string => String(v).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+
+const formatElapsed = (seconds: number): string => {
+  const safe = Math.max(0, Math.floor(seconds));
+  const min = Math.floor(safe / 60);
+  const sec = safe % 60;
+  return `${String(min).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+};
 
 export interface RunLiveProps {
   progress: RunProgress;
   summary: CoursewareSummary;
   antiStage: AntiDetectionStage | null;
   stopRequested: boolean;
+  startedAt: number | null;
+  cooldown: CooldownState | null;
+  activityLog: ReadonlyArray<RunActivityEvent>;
+  estimatedTotalSeconds: number;
   onRequestStop: () => void;
 }
 
-/** 刷课卡实时运行控制台: 紧凑指挥台、活跃学习节点、反刷课阶段流转与安全停止 */
+/** 实时运行仪表盘: 双轨流光 SVG 能量环、动态波纹进度条、跃动节点卡与弹簧推入活动时间线 */
 export function RunLive({
   progress,
   summary,
   antiStage,
   stopRequested,
+  startedAt,
+  cooldown,
+  activityLog,
+  estimatedTotalSeconds,
   onRequestStop,
 }: RunLiveProps) {
-  const overallPercent = percentOf(summary.completedPages, summary.pageCount);
-  const chapterPercent = percentOf(progress.chapterIndex, progress.chapterTotal);
-  const pagePercent = percentOf(progress.pageIndex, progress.pageTotal);
-  const stageIndex = ANTI_STAGES.findIndex((stage) => stage.value === antiStage);
+  const gradId = useId();
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const breadcrumb = [
-    progress.courseName,
-    progress.textbookName,
-    progress.chapterName,
-  ]
-    .filter((part) => part.trim() !== "")
-    .join(" › ") || "正在解析课件结构…";
+  useEffect(() => {
+    const interval = window.setInterval(
+      () => {
+        setNowMs(Date.now());
+      },
+      cooldown !== null ? 100 : 1000,
+    );
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [cooldown]);
+
+  const overallPercent = percentOf(summary.completedPages, summary.pageCount);
+  const elapsedSeconds =
+    startedAt === null ? 0 : Math.max(0, (nowMs - startedAt) / 1000);
+  const remainingEta =
+    overallPercent >= 100
+      ? 0
+      : overallPercent >= 8 && elapsedSeconds > 2
+        ? Math.max(1, Math.round((elapsedSeconds / overallPercent) * (100 - overallPercent)))
+        : Math.max(1, Math.round(estimatedTotalSeconds - elapsedSeconds));
+
+  const cooldownRemaining =
+    cooldown === null
+      ? 0
+      : Math.max(0, cooldown.totalSeconds - (nowMs - cooldown.startedAtMs) / 1000);
+  const cooldownProgress =
+    cooldown === null || cooldown.totalSeconds <= 0
+      ? 0
+      : Math.min(100, ((nowMs - cooldown.startedAtMs) / (cooldown.totalSeconds * 1000)) * 100);
+
+  const stageIndex = ANTI_STAGES.findIndex((stage) => stage.value === antiStage);
+  const breadcrumb =
+    [progress.courseName, progress.textbookName, progress.chapterName]
+      .filter((part) => part.trim() !== "")
+      .join(" › ") || "准备课件队列…";
+
+  const ringRadius = 31;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - overallPercent / 100);
 
   return (
     <div className="uc-live">
-      {/* 实时指挥台头部: 整合旋转光球、总体进度与统计指标 */}
-      <div className="uc-live__head">
-        <div className="uc-live__orb" aria-hidden="true">
-          <span className="uc-live__ring" />
-          <span className="uc-live__ring uc-live__ring--inner" />
-          <span className="uc-live__core">
-            <span className="uc-live__core-dot" />
-          </span>
+      {/* 精密双轨 SVG 能量进度环仪表卡 */}
+      <div className="uc-live__hero">
+        <div className="uc-live__hero-row">
+          <div className="uc-live__ring-box" aria-hidden="true">
+            <span className="uc-live__ring-radar" />
+            <svg width={76} height={76} viewBox="0 0 76 76" className="uc-live__ring-svg">
+              <defs>
+                <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="var(--accent)" />
+                  <stop offset="100%" stopColor="var(--info)" />
+                </linearGradient>
+              </defs>
+              <circle
+                cx={38}
+                cy={38}
+                r={ringRadius}
+                fill="none"
+                stroke="var(--surface-muted)"
+                strokeWidth={5}
+              />
+              <motion.circle
+                cx={38}
+                cy={38}
+                r={ringRadius}
+                fill="none"
+                stroke={`url(#${gradId})`}
+                strokeWidth={5}
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                initial={false}
+                animate={{ strokeDashoffset: ringOffset }}
+                transition={{ type: "spring", stiffness: 140, damping: 24 }}
+                transform="rotate(-90 38 38)"
+              />
+            </svg>
+            <div className="uc-live__ring-center uc-mono">
+              <AnimatedNumber value={overallPercent} />
+              <small>%</small>
+            </div>
+          </div>
+
+          <div className="uc-live__hero-info">
+            <div className="uc-live__hero-top">
+              <strong className="uc-live__pages-big uc-mono">
+                {summary.completedPages}
+                <span> / {summary.pageCount} 页</span>
+              </strong>
+              <span className="uc-live__wakelock">
+                <IconShieldCheck size={13} />
+                防休眠
+              </span>
+            </div>
+
+            <div className="uc-live__timers">
+              <div className="uc-live__timer">
+                <span>已用时</span>
+                <strong className="uc-mono">{formatElapsed(elapsedSeconds)}</strong>
+              </div>
+              <div className="uc-live__timer">
+                <span>预计剩余</span>
+                <strong className="uc-mono">
+                  {remainingEta > 0 ? formatDurationCompact(remainingEta) : "即将完成"}
+                </strong>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div className="uc-live__summary">
-          <div className="uc-live__summary-top">
-            <div className="uc-live__value-group">
-              <span className="uc-live__value">
-                <AnimatedNumber value={overallPercent} />
-                <small>%</small>
-              </span>
-              <span className="uc-live__caption">
-                已完成 <strong>{summary.completedPages}</strong> / {summary.pageCount} 页
-              </span>
-            </div>
+        <div className="uc-live__track">
+          <span
+            className="uc-live__track-fill"
+            style={{ transform: `scaleX(${Math.max(0.02, overallPercent / 100)})` }}
+          />
+        </div>
 
-            <div className="uc-live__summary-pills">
-              <span className="uc-live__status-badge">
-                <span className="uc-live__status-dot" />
-                <span>
-                  {stopRequested
-                    ? "正在安全退出…"
-                    : antiStage !== null
-                      ? "反刷课保护中"
-                      : "上报学习中"}
-                </span>
-              </span>
-
-              <span className="uc-live__metric-pill uc-mono">
-                课程 {progress.courseIndex}/{progress.courseTotal || summary.courseCount}
-              </span>
-              <span className="uc-live__metric-pill uc-mono">
-                已刷 {progress.completedSections} 节
-              </span>
-            </div>
-          </div>
-
-          <div className="uc-live__track">
-            <span style={{ transform: `scaleX(${overallPercent / 100})` }} />
-          </div>
+        <div className="uc-live__meta-row">
+          <span className="uc-mono">
+            课程 {progress.courseIndex}/{progress.courseTotal || summary.courseCount}
+          </span>
+          <span className="uc-mono">已完成 {progress.completedSections} 节</span>
         </div>
       </div>
 
-      {/* 活跃学习目标卡片: 紧凑双轨进度 */}
-      <div className="uc-live__now">
-        <div className="uc-live__kicker">
-          <span className="uc-live__kicker-tag">
-            <IconFlame size={13} stroke={2.5} />
-            <span>当前处理节点</span>
+      {/* 当前处理节点卡片: 跃动脉冲指示器 + 弹簧节点切换 */}
+      <div className="uc-live__current">
+        <div className="uc-live__current-head">
+          <span className="uc-live__eq" aria-hidden="true">
+            <i />
+            <i />
+            <i />
           </span>
-          <span className="uc-live__breadcrumb" title={breadcrumb}>
+          <span className="uc-live__crumb" title={breadcrumb}>
             {breadcrumb}
           </span>
         </div>
 
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            className="uc-live__target"
-            key={`${progress.courseName}-${progress.textbookName}-${progress.chapterName}-${progress.sectionName}`}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          >
-            <div className="uc-live__section-row">
-              <strong className="uc-live__section-name">
-                {progress.sectionName || "准备处理中…"}
-              </strong>
-              {progress.sectionTotal > 0 && (
-                <span className="uc-live__section-badge uc-mono">
-                  节 {progress.sectionIndex}/{progress.sectionTotal}
-                </span>
-              )}
-            </div>
-
-            <div className="uc-live__page-row">
-              <span className="uc-live__page-label">学习页面</span>
-              <strong className="uc-live__page-name">
-                {progress.pageName.trim() === "" ? "准备页面数据…" : progress.pageName}
-              </strong>
-              {progress.pageTotal > 0 && (
-                <span className="uc-live__page-badge uc-mono">
-                  页 {progress.pageIndex}/{progress.pageTotal}
-                </span>
-              )}
-            </div>
-          </motion.div>
-        </AnimatePresence>
-
-        {/* 双轨层级进度条 */}
-        <div className="uc-live__bars">
-          <div className="uc-live__bar-group">
-            <div className="uc-live__bar-label">
-              <span>章节进度</span>
-              <span className="uc-mono">
-                {progress.chapterIndex}/{progress.chapterTotal}
+        <motion.div
+          key={`${progress.sectionName}-${progress.pageName}`}
+          className="uc-live__node"
+          initial={{ opacity: 0.45, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+        >
+          <div className="uc-live__node-head">
+            <strong className="uc-live__section-name">
+              {progress.sectionName || "正在初始化队列…"}
+            </strong>
+            {progress.sectionTotal > 0 && (
+              <span className="uc-tag uc-mono">
+                节 {progress.sectionIndex}/{progress.sectionTotal}
               </span>
-            </div>
-            <div className="uc-live__bar">
-              <span style={{ transform: `scaleX(${chapterPercent / 100})` }} />
-            </div>
+            )}
           </div>
-
-          <div className="uc-live__bar-group">
-            <div className="uc-live__bar-label">
-              <span>节内进度</span>
-              <span className="uc-mono">
+          <div className="uc-live__page-line">
+            <span className="uc-live__page-title">
+              {progress.pageName.trim() !== ""
+                ? progress.pageName
+                : cooldown !== null
+                  ? "节间冷却等待中…"
+                  : "正在上报小节记录…"}
+            </span>
+            {progress.pageTotal > 0 && (
+              <span className="uc-mono uc-live__page-count">
                 {progress.pageIndex}/{progress.pageTotal}
               </span>
-            </div>
-            <div className="uc-live__bar">
-              <span style={{ transform: `scaleX(${pagePercent / 100})` }} />
-            </div>
+            )}
           </div>
-        </div>
-      </div>
+        </motion.div>
 
-      {/* 反刷课分段流程指示 (开启时展示) */}
-      {antiStage !== null && (
-        <div className="uc-live__anti-panel" aria-label="反刷课检测阶段流水线">
-          <div className="uc-live__anti-head">
-            <span className="uc-eyebrow">反刷课检测时序</span>
-            <span className="uc-badge uc-badge--warning">分段保护</span>
-          </div>
-          <div className="uc-live__stages">
+        {/* 节间冷却流体倒计时 */}
+        <AnimatePresence initial={false}>
+          {cooldown !== null && (
+            <motion.div
+              className="uc-live__cooldown"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.18 }}
+            >
+              <div className="uc-live__cooldown-head">
+                <span>
+                  <IconClock size={12} /> 节间冷却中
+                </span>
+                <span className="uc-mono">{cooldownRemaining.toFixed(1)}s</span>
+              </div>
+              <div className="uc-live__cooldown-bar">
+                <span style={{ width: `${cooldownProgress}%` }} />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* 反刷课三段步进条 */}
+        {antiStage !== null && (
+          <div className="uc-live__anti" aria-label="反刷课检测阶段">
             {ANTI_STAGES.map((stage, index) => {
               const isCurrent = stage.value === antiStage;
               const isDone = index < stageIndex;
-              const stateClass = isCurrent
-                ? "is-current"
-                : isDone
-                  ? "is-done"
-                  : "is-pending";
-
               return (
-                <div className={`uc-live__stage ${stateClass}`} key={stage.value}>
-                  <div className="uc-live__stage-status">
-                    {isDone ? (
-                      <span className="uc-live__stage-icon">
-                        <IconCheck size={11} stroke={3} />
-                      </span>
-                    ) : (
-                      <span className="uc-live__stage-num uc-mono">
-                        {stage.stepNumber}
-                      </span>
-                    )}
-                    {isCurrent && <span className="uc-live__stage-pulse" />}
-                  </div>
-                  <div className="uc-live__stage-text">
-                    <strong>{stage.label}</strong>
-                    <small>{stage.sub}</small>
-                  </div>
+                <div
+                  key={stage.value}
+                  className={`uc-live__anti-step ${
+                    isCurrent ? "is-current" : isDone ? "is-done" : ""
+                  }`}
+                >
+                  <span className="uc-live__anti-dot uc-mono">
+                    {isDone ? <IconCheck size={10} stroke={3} /> : stage.stepNumber}
+                  </span>
+                  <span>{stage.label}</span>
                 </div>
               );
             })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* 底部操作与安全停止说明 */}
-      <div className="uc-live__actions">
+      {/* 实时活动时间线: 新条目弹簧滑入 */}
+      <div className="uc-live__log-panel">
+        <header className="uc-live__log-head">
+          <span>实时活动日志</span>
+          <span className="uc-mono">{activityLog.length} 条</span>
+        </header>
+        <div className="uc-live__log-list" role="log" aria-live="polite">
+          {activityLog.length === 0 ? (
+            <div className="uc-live__log-empty">正在连接平台并准备第一条记录…</div>
+          ) : (
+            <AnimatePresence initial={false}>
+              {activityLog.map((entry) => (
+                <motion.div
+                  key={entry.id}
+                  layout
+                  initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                  className={`uc-live__log-item is-${entry.level}`}
+                >
+                  <span className="uc-live__log-icon">
+                    {entry.level === "success" ? (
+                      <IconCircleCheck size={13} />
+                    ) : entry.level === "warning" || entry.level === "error" ? (
+                      <IconAlertTriangle size={13} />
+                    ) : (
+                      <IconInfoCircle size={13} />
+                    )}
+                  </span>
+                  <div className="uc-live__log-body">
+                    <div className="uc-live__log-title">{entry.title}</div>
+                    {entry.detail !== undefined && (
+                      <div className="uc-live__log-detail">{entry.detail}</div>
+                    )}
+                  </div>
+                  <span className="uc-live__log-time uc-mono">
+                    {formatClock(entry.timestamp)}
+                  </span>
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          )}
+        </div>
+      </div>
+
+      {/* 吸底安全停止按钮 */}
+      <div className="uc-live__foot">
         <Button
           variant="danger"
-          size="sm"
+          size="md"
+          block
           icon={<IconPlayerStop size={15} fill="currentColor" />}
           disabled={stopRequested}
           onClick={onRequestStop}
         >
-          {stopRequested ? "正在安全退出…" : "停止刷课"}
+          {stopRequested ? "正在当前检查点安全停止…" : "安全停止学习"}
         </Button>
-        <div className="uc-live__hint">
-          <IconAlertCircle size={14} />
-          <span>
-            {stopRequested
-              ? "已发出停止信号，将在当前页面处理完成后平稳停下。"
-              : "可在任意时刻点击停止，已成功上报的小节进度将永久保留。"}
-          </span>
-        </div>
       </div>
     </div>
   );

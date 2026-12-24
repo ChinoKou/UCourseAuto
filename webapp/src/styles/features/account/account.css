@@ -1,38 +1,22 @@
-/* 账号抽屉: 当前账号、账号列表与操作 */
+/* 账号抽屉: 干练当前账号卡、账号列表与操作 */
 .uc-account-drawer {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
 }
 
 .uc-account-current {
-  position: relative;
-  overflow: hidden;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background:
-    radial-gradient(
-      340px 200px at 100% 0%,
-      color-mix(in srgb, var(--accent) 20%, transparent),
-      transparent 70%
-    ),
-    var(--surface-muted);
+  padding: 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
 }
 
 .uc-account-current__glow {
-  position: absolute;
-  top: -90px;
-  right: -70px;
-  width: 220px;
-  height: 220px;
-  border: 1px solid color-mix(in srgb, var(--accent) 14%, transparent);
-  border-radius: 50%;
-  pointer-events: none;
+  display: none;
 }
 
 .uc-account-current__top {
-  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -51,11 +35,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 15px;
-  font-weight: 720;
+  font-weight: 700;
+  color: var(--ink);
 }
 
 .uc-account-current__identity .uc-mono {
-  font-size: 10px;
+  font-size: 12px;
   color: var(--ink-3);
 }
 
@@ -63,23 +48,23 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  margin-top: 14px;
-  padding-top: 12px;
+  margin-top: 12px;
+  padding-top: 10px;
   border-top: 1px solid var(--line);
-  font-size: 11px;
+  font-size: 12.5px;
   color: var(--ink-2);
 }
 
 .uc-account-current__site .uc-mono {
   margin-left: auto;
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--ink-3);
 }
 
 .uc-account-current__actions {
   display: flex;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 12px;
 }
 
 .uc-account-list {
@@ -94,43 +79,16 @@
   gap: 4px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  transition:
-    background 0.16s ease,
-    border-color 0.16s ease,
-    box-shadow 0.25s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .uc-account-row:hover {
-  background: var(--surface-muted);
+  background: var(--surface-hover);
 }
 
 .uc-account-row.is-active {
-  position: relative;
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 42%, var(--surface-muted));
-  animation: uc-account-wave 1.6s ease-in-out infinite alternate;
-}
-
-@keyframes uc-account-wave {
-  from {
-    border-color: var(--accent);
-    box-shadow:
-      0 0 0 2px var(--accent-soft-2),
-      0 2px 8px -2px color-mix(in srgb, var(--accent) 30%, transparent);
-  }
-  to {
-    border-color: var(--accent-2);
-    box-shadow:
-      0 0 0 5px var(--accent-soft),
-      0 4px 18px -2px color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .uc-account-row.is-active {
-    animation: none;
-    box-shadow: 0 0 0 2px var(--accent-soft);
-  }
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--accent-soft);
 }
 
 .uc-account-row__main {
@@ -160,18 +118,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 650;
+  color: var(--ink);
 }
 
 .uc-account-row__meta {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--ink-3);
 }
-
 
 .uc-account-row__arrow {
   flex: none;
@@ -181,7 +139,5 @@
 .uc-account-drawer__tools {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 8px;
 }
-
-

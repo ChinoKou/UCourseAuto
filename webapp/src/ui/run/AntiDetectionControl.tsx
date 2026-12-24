@@ -1,4 +1,4 @@
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { IconAlertTriangle, IconShieldCheck } from "@tabler/icons-react";
 import { useState } from "react";
 
 import { useConfigStore } from "@/state/configStore";
@@ -11,7 +11,7 @@ export interface AntiDetectionControlProps {
   disabled?: boolean;
 }
 
-/** 反刷课检测开关与开启前的风险确认对话框 */
+/** 反刷课检测开关与结构化风险确认对话框 */
 export function AntiDetectionControl({ disabled = false }: AntiDetectionControlProps) {
   const antiDetection = useConfigStore((state) => state.config.anti_detection);
   const updateSettings = useConfigStore((state) => state.updateSettings);
@@ -44,16 +44,19 @@ export function AntiDetectionControl({ disabled = false }: AntiDetectionControlP
 
   return (
     <>
-      <div className="uc-anti-card">
+      <div className={`uc-anti-row ${antiDetection ? "is-enabled" : ""}`}>
         <Switch
           checked={antiDetection}
           onCheckedChange={handleChange}
           disabled={disabled}
           label="反刷课检测"
+          description={
+            antiDetection
+              ? "已开启：每本教材分三步执行零时长预报与完整时长写回"
+              : "可选实验机制：分阶段尝试短路平台刷课检测"
+          }
           badge={
-            <span className="uc-badge uc-badge--experimental">
-              实验性功能
-            </span>
+            <span className="uc-badge uc-badge--experimental">实验</span>
           }
         />
       </div>
@@ -64,11 +67,13 @@ export function AntiDetectionControl({ disabled = false }: AntiDetectionControlP
           setRiskOpen(false);
         }}
         title="开启反刷课检测？"
+        description="开启前请了解分阶段上报流程与潜在中断风险。"
         size="md"
         footer={
           <>
             <Button
               variant="ghost"
+              size="sm"
               onClick={() => {
                 setRiskOpen(false);
               }}
@@ -77,6 +82,7 @@ export function AntiDetectionControl({ disabled = false }: AntiDetectionControlP
             </Button>
             <Button
               variant="danger"
+              size="sm"
               disabled={!accepted}
               onClick={confirmEnable}
             >
@@ -86,27 +92,38 @@ export function AntiDetectionControl({ disabled = false }: AntiDetectionControlP
         }
       >
         <div className="uc-risk">
-          <div className="uc-risk__banner">
-            <IconAlertTriangle size={18} />
-            <span>此功能基于平台前端行为分析，需自行评估使用场景。</span>
+          <div className="uc-risk__flow">
+            <div className="uc-risk__step">
+              <span className="uc-mono">01</span>
+              <strong>零时长预报</strong>
+              <small>先以 0 时长完成教材上报</small>
+            </div>
+            <div className="uc-risk__step">
+              <span className="uc-mono">02</span>
+              <strong>触发检测</strong>
+              <small>调用 information 接口 (120s)</small>
+            </div>
+            <div className="uc-risk__step">
+              <span className="uc-mono">03</span>
+              <strong>时长写回</strong>
+              <small>补全并同步完整学习时长</small>
+            </div>
           </div>
+
+          <div className="uc-risk__banner">
+            <IconAlertTriangle size={17} />
+            <span>此机制基于平台前端行为观察，不保证长期持续有效。</span>
+          </div>
+
           <ul className="uc-risk__list">
             <li>
-              每个教材将先以 0 时长上报学习记录，用于尝试短路平台的刷课检测。
+              <strong>网络中断风险：</strong>第一阶段上报时若遇网络故障且重试耗尽，已上报小节进度可能丢失。
             </li>
             <li>
-              随后调用 information 接口触发刷课检测（超时 120 秒），最后上报真实学习时长。
-            </li>
-            <li>
-              风险：第一段上报进行时若出现网络错误且重试耗尽，已上报节的学习进度会丢失。
-            </li>
-            <li>
-              风险：若第一段上报完成后中断刷课，课件将处于 0 时长但已完成的状态，容易被人工排查发现。
-            </li>
-            <li>
-              该功能基于对平台前端行为的观察，不保证持续有效。
+              <strong>中途停止风险：</strong>若第一阶段结束后中止任务，课件将停留在 0 时长但已完成状态，容易被人工核查发现。
             </li>
           </ul>
+
           <label className="uc-risk__check">
             <input
               type="checkbox"
@@ -116,7 +133,10 @@ export function AntiDetectionControl({ disabled = false }: AntiDetectionControlP
                 setAccepted(event.currentTarget.checked);
               }}
             />
-            <span>我已阅读并理解上述运行机制与风险，确认开启反刷课检测。</span>
+            <span>
+              <IconShieldCheck size={14} className="uc-risk__check-icon" />
+              我已了解上述分阶段机制与中断风险，确认开启。
+            </span>
           </label>
         </div>
       </Modal>

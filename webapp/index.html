@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f1eee8" />
+    <meta name="theme-color" content="#f4f5f7" />
     <meta
       name="description"
       content="UCourseAuto: 在浏览器里配置课件、自动完成学习任务并随时暂停。"
@@ -26,16 +26,346 @@
       body {
         margin: 0;
         min-height: 100%;
-        background: #f1eee8;
+        background: #f4f5f7;
+        color: #111318;
+        font-family:
+          "Manrope Variable", "Manrope", "PingFang SC", "HarmonyOS Sans SC",
+          "Microsoft YaHei UI", system-ui, sans-serif;
       }
 
       html[data-theme="dark"],
       html[data-theme="dark"] body {
-        background: #0c0c0e;
+        background: #0a0b0f;
+        color: #f3f4f6;
+      }
+
+      #uc-static-boot,
+      #uc-static-boot * {
+        box-sizing: border-box;
+      }
+
+      #uc-static-boot {
+        position: fixed;
+        inset: 0;
+        z-index: 1600;
+        overflow: hidden;
+        background: #f4f5f7;
+        transition: opacity 0.16s ease;
+      }
+
+      html[data-theme="dark"] #uc-static-boot {
+        background: #0a0b0f;
+      }
+
+      #uc-static-boot.is-fading {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .uc-sb-aurora {
+        position: absolute;
+        inset: -22%;
+        background:
+          radial-gradient(580px 440px at 42% 35%, rgba(79, 70, 229, 0.2), transparent 68%),
+          radial-gradient(520px 390px at 62% 65%, rgba(2, 132, 199, 0.14), transparent 66%);
+        filter: blur(34px);
+        pointer-events: none;
+      }
+
+      html[data-theme="dark"] .uc-sb-aurora {
+        background:
+          radial-gradient(580px 440px at 42% 35%, rgba(99, 102, 241, 0.24), transparent 68%),
+          radial-gradient(520px 390px at 62% 65%, rgba(56, 189, 248, 0.16), transparent 66%);
+      }
+
+      .uc-sb-grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(15, 23, 42, 0.055) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(15, 23, 42, 0.055) 1px, transparent 1px);
+        background-size: 56px 56px;
+        -webkit-mask-image: radial-gradient(circle at center, #000 0%, transparent 66%);
+        mask-image: radial-gradient(circle at center, #000 0%, transparent 66%);
+        pointer-events: none;
+      }
+
+      html[data-theme="dark"] .uc-sb-grid {
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+      }
+
+      /* 与 BootScreen 共享精确视口锚点，确保静态首屏交接给 React 时位移严格为 0px */
+      .uc-sb-stage {
+        position: fixed;
+        top: calc(50% - 134px);
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        width: min(360px, calc(100vw - 40px));
+      }
+
+      .uc-sb-mark {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 96px;
+        height: 96px;
+        margin: 0 0 18px;
+      }
+
+      .uc-sb-glow {
+        position: absolute;
+        inset: -16px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(79, 70, 229, 0.28) 0%, transparent 70%);
+      }
+
+      html[data-theme="dark"] .uc-sb-glow {
+        background: radial-gradient(circle, rgba(129, 140, 248, 0.3) 0%, transparent 70%);
+      }
+
+      .uc-sb-orbit {
+        position: absolute;
+        border-radius: 50%;
+        pointer-events: none;
+      }
+
+      .uc-sb-orbit--outer {
+        inset: -8px;
+        border: 1.5px solid rgba(79, 70, 229, 0.16);
+        border-top-color: #4f46e5;
+        border-right-color: rgba(2, 132, 199, 0.65);
+        animation: uc-sb-spin 1.9s cubic-bezier(0.45, 0.15, 0.55, 0.85) infinite;
+      }
+
+      .uc-sb-orbit--inner {
+        inset: 2px;
+        border: 1px solid rgba(79, 70, 229, 0.12);
+        border-bottom-color: rgba(99, 102, 241, 0.7);
+        animation: uc-sb-spin 3.2s linear infinite reverse;
+      }
+
+      html[data-theme="dark"] .uc-sb-orbit--outer {
+        border-color: rgba(129, 140, 248, 0.18);
+        border-top-color: #818cf8;
+        border-right-color: rgba(56, 189, 248, 0.7);
+      }
+
+      html[data-theme="dark"] .uc-sb-orbit--inner {
+        border-color: rgba(129, 140, 248, 0.12);
+        border-bottom-color: rgba(165, 180, 252, 0.7);
+      }
+
+      .uc-sb-logo {
+        position: relative;
+        z-index: 1;
+        display: block;
+        width: 58px;
+        height: 58px;
+        filter: drop-shadow(0 10px 24px rgba(79, 70, 229, 0.28));
+      }
+
+      .uc-sb-name {
+        margin: 0;
+        height: 28px;
+        font-size: 24px;
+        font-weight: 760;
+        letter-spacing: -0.03em;
+        line-height: 28px;
+      }
+
+      .uc-sb-name span {
+        color: #4f46e5;
+      }
+
+      html[data-theme="dark"] .uc-sb-name span {
+        color: #9da4ff;
+      }
+
+      .uc-sb-tagline {
+        margin: 8px 0 0;
+        height: 18px;
+        font-size: 12.5px;
+        line-height: 18px;
+        color: #6b7280;
+      }
+
+      html[data-theme="dark"] .uc-sb-tagline {
+        color: #9ca3af;
+      }
+
+      .uc-sb-meter {
+        width: 100%;
+        max-width: 260px;
+        margin: 24px 0 0;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .uc-sb-track {
+        width: 100%;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(15, 23, 42, 0.08);
+        overflow: hidden;
+      }
+
+      html[data-theme="dark"] .uc-sb-track {
+        background: rgba(255, 255, 255, 0.09);
+      }
+
+      .uc-sb-bar {
+        display: block;
+        width: 34%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #4f46e5, #0284c7);
+        animation: uc-sb-slide 1.3s ease-in-out infinite;
+      }
+
+      html[data-theme="dark"] .uc-sb-bar {
+        background: linear-gradient(90deg, #818cf8, #38bdf8);
+      }
+
+      .uc-sb-status-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        height: 18px;
+        font-size: 12px;
+        line-height: 18px;
+        color: #6b7280;
+      }
+
+      html[data-theme="dark"] .uc-sb-status-row {
+        color: #9ca3af;
+      }
+
+      .uc-sb-steps {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        height: 20px;
+        margin: 18px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .uc-sb-step {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 20px;
+        font-size: 11.5px;
+        line-height: 20px;
+        color: #6b7280;
+        opacity: 0.55;
+      }
+
+      html[data-theme="dark"] .uc-sb-step {
+        color: #9ca3af;
+      }
+
+      .uc-sb-step.is-active {
+        opacity: 1;
+        color: #111318;
+        font-weight: 600;
+      }
+
+      html[data-theme="dark"] .uc-sb-step.is-active {
+        color: #f3f4f6;
+      }
+
+      .uc-sb-dot {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 1.5px solid currentColor;
+      }
+
+      .uc-sb-step.is-active .uc-sb-dot {
+        border-color: #4f46e5;
+        background: rgba(79, 70, 229, 0.14);
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+      }
+
+      html[data-theme="dark"] .uc-sb-step.is-active .uc-sb-dot {
+        border-color: #818cf8;
+        background: rgba(129, 140, 248, 0.18);
+        box-shadow: 0 0 0 3px rgba(129, 140, 248, 0.14);
+      }
+
+      @keyframes uc-sb-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      @keyframes uc-sb-slide {
+        0% {
+          transform: translateX(-100%);
+        }
+        100% {
+          transform: translateX(340%);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .uc-sb-orbit,
+        .uc-sb-bar {
+          animation: none;
+        }
+
+        .uc-sb-bar {
+          width: 48%;
+        }
       }
     </style>
   </head>
   <body>
+    <div id="uc-static-boot" aria-label="正在加载 UCourseAuto">
+      <div class="uc-sb-aurora" aria-hidden="true"></div>
+      <div class="uc-sb-grid" aria-hidden="true"></div>
+      <div class="uc-sb-stage">
+        <div class="uc-sb-mark">
+          <span class="uc-sb-glow" aria-hidden="true"></span>
+          <span class="uc-sb-orbit uc-sb-orbit--outer" aria-hidden="true"></span>
+          <span class="uc-sb-orbit uc-sb-orbit--inner" aria-hidden="true"></span>
+          <img class="uc-sb-logo" src="/favicon.svg" width="58" height="58" alt="" />
+        </div>
+        <h1 class="uc-sb-name">UCourse<span>Auto</span></h1>
+        <p class="uc-sb-tagline">优学院 自动化学习工作台</p>
+        <div class="uc-sb-meter">
+          <div class="uc-sb-track"><span class="uc-sb-bar"></span></div>
+          <div class="uc-sb-status-row">
+            <span>正在加载应用资源…</span>
+            <span></span>
+          </div>
+        </div>
+        <ol class="uc-sb-steps" aria-hidden="true">
+          <li class="uc-sb-step is-active">
+            <span class="uc-sb-dot"></span>
+            <span>加载资源</span>
+          </li>
+          <li class="uc-sb-step">
+            <span class="uc-sb-dot"></span>
+            <span>验证登录</span>
+          </li>
+          <li class="uc-sb-step">
+            <span class="uc-sb-dot"></span>
+            <span>进入工作台</span>
+          </li>
+        </ol>
+      </div>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-/** 头像: 支持图片头像, 地址为空或加载失败时回退到姓名首字与稳定色调 */
+/** 头像: 加载前与失败时平稳展示姓名首字色块，避免空白闪烁 */
 export interface AvatarProps {
   name: string;
   url?: string | null;
@@ -8,7 +8,6 @@ export interface AvatarProps {
   className?: string;
 }
 
-/** 名称的稳定哈希, 用于挑选渐变色 */
 const hashName = (name: string): number => {
   let hash = 0;
   for (const char of name) {
@@ -19,23 +18,24 @@ const hashName = (name: string): number => {
 
 export function Avatar({ name, url, size = 36, className }: AvatarProps) {
   const [prevUrl, setPrevUrl] = useState(url);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [status, setStatus] = useState<"loading" | "loaded" | "failed">("loading");
 
   if (prevUrl !== url) {
     setPrevUrl(url);
-    setLoadFailed(false);
+    setStatus("loading");
   }
 
   const trimmed = name.trim();
   const initial = trimmed.length > 0 ? Array.from(trimmed)[0] : "?";
   const tone = hashName(trimmed) % 6;
   const imageUrl = typeof url === "string" ? url.trim() : "";
-  const showImage = imageUrl.length > 0 && !loadFailed;
+  const shouldAttempt = imageUrl.length > 0 && status !== "failed";
 
   return (
     <span
-      className={`uc-avatar ${showImage ? "uc-avatar--image" : `uc-avatar--tone-${tone}`} ${className ?? ""}`}
+      className={`uc-avatar uc-avatar--tone-${tone} ${shouldAttempt ? "uc-avatar--image" : ""} ${className ?? ""}`}
       style={{
+        position: "relative",
         width: size,
         height: size,
         fontSize: Math.round(size * 0.4),
@@ -43,17 +43,27 @@ export function Avatar({ name, url, size = 36, className }: AvatarProps) {
       }}
       aria-hidden="true"
     >
-      {showImage ? (
+      {initial.toUpperCase()}
+      {shouldAttempt && (
         <img
           src={imageUrl}
           alt={name}
-          onError={() => {
-            setLoadFailed(true);
+          onLoad={() => {
+            setStatus("loaded");
           }}
-          style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          onError={() => {
+            setStatus("failed");
+          }}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: "block",
+            opacity: status === "loaded" ? 1 : 0,
+          }}
         />
-      ) : (
-        initial.toUpperCase()
       )}
     </span>
   );

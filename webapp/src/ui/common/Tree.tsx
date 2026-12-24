@@ -7,18 +7,20 @@ import {
   IconFolder,
   IconListDetails,
   IconLoader2,
+  IconPlayerPause,
 } from "@tabler/icons-react";
 import type { CSSProperties, ReactNode } from "react";
 
-/** 课件树层级: 决定默认图标与色调 */
+/** 课件树层级: 决定默认图标与字重阶梯 */
 export type TreeTone = "course" | "textbook" | "chapter" | "section" | "page";
 
-/** 树节点状态: 已完成、当前路径、正在处理、当前节点、尚未开始、发生异常、已跳过 */
+/** 树节点状态 */
 export type TreeState =
   | "done"
   | "path"
   | "active"
   | "current"
+  | "paused"
   | "pending"
   | "error"
   | "skipped";
@@ -29,17 +31,13 @@ export interface TreeRowProps {
   title: string;
   meta?: string;
   state?: TreeState;
-  /** 发生异常时的简短说明提示 */
   errorHint?: string;
-  /** 后代页面完成度, 0 到 100; 提供时在行底部显示完成条 */
   percent?: number;
   expanded?: boolean;
+  justCompleted?: boolean;
   onToggle?: () => void;
-  /** 行首插槽: 复选框等 */
   leading?: ReactNode;
-  /** 行尾插槽: 计数、状态与删除按钮 */
   trailing?: ReactNode;
-  /** 覆盖默认层级图标 */
   icon?: ReactNode;
 }
 
@@ -47,24 +45,27 @@ const iconOf = (tone: TreeTone, state?: TreeState): ReactNode => {
   if (state === "error") {
     return <IconAlertTriangle size={14} />;
   }
+  if (state === "paused") {
+    return <IconPlayerPause size={13} />;
+  }
   if (state === "active") {
     return <IconLoader2 size={14} className="uc-spin" />;
   }
   switch (tone) {
     case "course":
-      return <IconBooks size={15} />;
+      return <IconBooks size={15} stroke={1.8} />;
     case "textbook":
-      return <IconBook2 size={14} />;
+      return <IconBook2 size={15} stroke={1.8} />;
     case "chapter":
-      return <IconFolder size={14} />;
+      return <IconFolder size={15} stroke={1.8} />;
     case "section":
-      return <IconListDetails size={14} />;
+      return <IconListDetails size={14} stroke={1.8} />;
     case "page":
-      return <IconFileText size={13} />;
+      return <IconFileText size={14} stroke={1.8} />;
   }
 };
 
-/** 课件树的一行: 课程库、配置向导与首页课件库卡片共用 */
+/** 课件树行组件: 统一用于主工作区与配置向导监控树 */
 export function TreeRow({
   depth,
   tone,
@@ -72,8 +73,8 @@ export function TreeRow({
   meta,
   state = "pending",
   errorHint,
-  percent,
   expanded = false,
+  justCompleted = false,
   onToggle,
   leading,
   trailing,
@@ -89,7 +90,9 @@ export function TreeRow({
       )}
       <span className="uc-tree__icon">{icon ?? iconOf(tone, state)}</span>
       <span className="uc-tree__body">
-        <span className="uc-tree__title">{title}</span>
+        <span className="uc-tree__title" title={title}>
+          {title}
+        </span>
         {meta !== undefined && meta !== "" && (
           <span className="uc-tree__meta">{meta}</span>
         )}
@@ -102,7 +105,9 @@ export function TreeRow({
 
   return (
     <div
-      className={`uc-tree__row is-${state} tone-${tone} ${depth > 0 ? "is-nested" : ""}`}
+      className={`uc-tree__row is-${state} tone-${tone} ${
+        depth > 0 ? "is-nested" : ""
+      } ${justCompleted ? "is-just-done" : ""}`}
       style={style}
     >
       {leading !== undefined && <span className="uc-tree__lead">{leading}</span>}
@@ -119,20 +124,6 @@ export function TreeRow({
         </button>
       )}
       {trailing !== undefined && <span className="uc-tree__tail">{trailing}</span>}
-      {percent !== undefined && (
-        <span
-          className="uc-tree__rail"
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          aria-label={`${title} 完成度`}
-        >
-          <span
-            style={{ transform: `scaleX(${Math.min(100, Math.max(0, percent)) / 100})` }}
-          />
-        </span>
-      )}
     </div>
   );
 }

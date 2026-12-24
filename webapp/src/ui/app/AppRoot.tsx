@@ -2,44 +2,45 @@ import { IconAlertTriangle } from "@tabler/icons-react";
 import { AnimatePresence } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 
-import { findSite } from "@/schema/domain/site";
 import { accountKeyOf } from "@/schema/domain/config";
-import { useConfigStore } from "@/state/configStore";
+import { findSite } from "@/schema/domain/site";
+import { selectActiveUser, useConfigStore } from "@/state/configStore";
 import { restoreSession } from "@/usecases/signIn";
 import { AppShell } from "@/ui/app/AppShell";
-import { BootScreen } from "@/ui/app/BootScreen";
+import { BootScreen, type BootPhase } from "@/ui/app/BootScreen";
 import { usePorts } from "@/ui/app/ports";
 import { endSessionForRestore } from "@/ui/app/restoreState";
 import { AuthScreen } from "@/ui/auth/AuthScreen";
 import { Button } from "@/ui/common/Button";
 import { useToast } from "@/ui/common/toast";
 
-/** 启动动画单轮完整周期(毫秒) */
-const ANIMATION_CYCLE_MS = 1400;
+/** 最小展示时长(毫秒): 避免极快本地缓存下启动屏闪一下，慢网时按实际资源与会话等待 */
+const MIN_BOOT_SETTLE_MS = 520;
+const MOUNT_TIME = Date.now();
 
-/** 应用挂载初始时间戳 */
-const APP_START_TIME = Date.now();
-
-/** 应用根: 启动加载、登录态恢复与整屏切换 */
+/** 应用根: 资源加载、会话恢复与启动屏平稳衔接至主工作空间 */
 export function AppRoot() {
   const loadError = useConfigStore((state) => state.loadError);
+  const activeUser = useConfigStore(selectActiveUser);
   const resetConfig = useConfigStore((state) => state.resetConfig);
   const toast = useToast();
   const ports = usePorts();
-  const [booting, setBooting] = useState(true);
-  const [progress, setProgress] = useState(15);
-  const [label, setLabel] = useState("正在初始化…");
+
+  const [bootDone, setBootDone] = useState(false);
+  const [progress, setProgress] = useState(28);
+  const [phase, setPhase] = useState<BootPhase>("assets");
+  const [label, setLabel] = useState("正在加载应用资源…");
   const [fontsReady, setFontsReady] = useState(false);
   const [restoreDone, setRestoreDone] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoreBlocked, setRestoreBlocked] = useState(false);
-  const [authScreenOpen, setAuthScreenOpen] = useState(false);
-  const [authScreenMode, setAuthScreenMode] = useState<"login" | "add">("login");
+  const [addingAccount, setAddingAccount] = useState(false);
   const startedRef = useRef(false);
 
   useEffect(() => {
     void document.fonts.ready.then(() => {
       setFontsReady(true);
+      setProgress((cur) => Math.max(cur, 58));
     });
   }, []);
 
@@ -51,14 +52,16 @@ export function AppRoot() {
 
     const run = async (): Promise<void> => {
       await Promise.resolve();
-      setProgress(40);
+      setPhase("session");
+      setProgress((cur) => Math.max(cur, 64));
 
       const { config } = useConfigStore.getState();
+      const initialAccountKey = config.active_user;
       const user = config.users.find(
-        (item) => accountKeyOf(item.site, item.username) === config.active_user,
+        (item) => accountKeyOf(item.site, item.username) === initialAccountKey,
       );
       if (user === undefined) {
-        if (config.active_user !== "") {
+        if (initialAccountKey !== "") {
           const cleared = useConfigStore.getState().logout();
           if (!cleared) {
             setRestoreBlocked(true);
@@ -67,6 +70,7 @@ export function AppRoot() {
             );
           }
         }
+        setPhase("ready");
         setProgress(100);
         setLabel("准备就绪");
         setRestoreDone(true);
@@ -81,16 +85,25 @@ export function AppRoot() {
         );
         setRestoreBlocked(failure.blocked);
         setRestoreError(failure.message);
+        setPhase("ready");
         setProgress(100);
         setLabel(failure.label);
         setRestoreDone(true);
         return;
       }
 
-      setProgress(70);
-      setLabel(`正在恢复 ${user.username} 的会话…`);
+      setProgress(78);
+      setLabel(`正在验证 ${user.username} 的登录状态…`);
 
       const result = await restoreSession(ports.signIn, user, site);
+      // 恢复期间若其他标签页已切换或清理活跃账号，放弃本轮旧账号结算
+      if (useConfigStore.getState().config.active_user !== initialAccountKey) {
+        setPhase("ready");
+        setProgress(100);
+        setLabel("准备就绪");
+        setRestoreDone(true);
+        return;
+      }
       if (result.status === "success") {
         const accountKey = accountKeyOf(result.data.siteRef, result.data.username);
         const written = useConfigStore.getState().saveCredential({
@@ -103,12 +116,16 @@ export function AppRoot() {
         if (!written) {
           setRestoreBlocked(true);
           setRestoreError("会话已恢复，但凭据没有写入，请刷新页面后重试。");
+          setPhase("ready");
           setProgress(100);
           setLabel("需要刷新页面");
           setRestoreDone(true);
           return;
         }
-        useConfigStore.getState().saveIdentity(accountKey, result.data.identity);
+        if (useConfigStore.getState().config.active_user === initialAccountKey) {
+          useConfigStore.getState().saveIdentity(accountKey, result.data.identity);
+        }
+        setPhase("ready");
         setProgress(100);
         setLabel("准备就绪");
       } else {
@@ -118,6 +135,7 @@ export function AppRoot() {
         );
         setRestoreBlocked(failure.blocked);
         setRestoreError(failure.message);
+        setPhase("ready");
         setProgress(100);
         setLabel(failure.label);
       }
@@ -129,29 +147,19 @@ export function AppRoot() {
 
   const resourcesReady = fontsReady && restoreDone;
 
-  // 动画周期循环驱动:
-  // 若资源已就绪，等待当前这一轮动画完整播完后退出;
-  // 若动画第一轮播完但资源未就绪，则继续循环播放，直至资源就绪后当前轮次播完退出。
   useEffect(() => {
-    if (!resourcesReady || !booting) {
+    if (!resourcesReady || bootDone) {
       return undefined;
     }
-
-    const elapsed = Date.now() - APP_START_TIME;
-    const targetEndMs = Math.max(
-      ANIMATION_CYCLE_MS,
-      Math.ceil(elapsed / ANIMATION_CYCLE_MS) * ANIMATION_CYCLE_MS,
-    );
-    const delay = Math.max(0, targetEndMs - elapsed);
-
+    const elapsed = Date.now() - MOUNT_TIME;
+    const delay = Math.max(120, MIN_BOOT_SETTLE_MS - elapsed);
     const timer = window.setTimeout(() => {
-      setBooting(false);
+      setBootDone(true);
     }, delay);
-
     return () => {
       window.clearTimeout(timer);
     };
-  }, [resourcesReady, booting]);
+  }, [resourcesReady, bootDone]);
 
   useEffect(() => {
     if (restoreDone && restoreError !== null && !restoreBlocked) {
@@ -166,28 +174,29 @@ export function AppRoot() {
   return (
     <>
       <AnimatePresence>
-        {booting && (
+        {!bootDone && (
           <BootScreen
             key="boot"
             progress={resourcesReady ? 100 : progress}
+            phase={resourcesReady ? "ready" : phase}
             label={resourcesReady ? "准备就绪" : label}
           />
         )}
       </AnimatePresence>
 
-      {!booting && loadError !== null && (
+      {bootDone && loadError !== null && (
         <div className="uc-config-error-banner" role="alert">
           <div className="uc-config-error-banner__inner">
             <span className="uc-config-error-banner__icon" aria-hidden="true">
-              <IconAlertTriangle size={18} />
+              <IconAlertTriangle size={16} />
             </span>
             <div className="uc-config-error-banner__text">
               <strong>{loadError.title}</strong>
               <p>{loadError.message}</p>
             </div>
-            <button
-              type="button"
-              className="uc-btn uc-btn--sm uc-btn--primary"
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => {
                 resetConfig();
                 toast.push({
@@ -197,54 +206,48 @@ export function AppRoot() {
               }}
             >
               重置本地配置
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
-      {!booting && restoreBlocked && (
-        <div className="uc-page uc-auth">
-          <section className="uc-card uc-empty-state">
-            <span className="uc-empty-state__icon">
-              <IconAlertTriangle size={32} />
+      {bootDone && restoreBlocked && (
+        <div className="uc-blocked-page">
+          <section className="uc-blocked-card">
+            <span className="uc-blocked-card__icon">
+              <IconAlertTriangle size={28} />
             </span>
-            <span className="uc-eyebrow">登录状态</span>
             <h2>需要刷新页面</h2>
             <p>{restoreError ?? "本地登录状态已在其他标签页更新。"}</p>
-            <div className="uc-empty-state__actions">
-              <Button
-                variant="primary"
-                size="lg"
-                onClick={() => {
-                  window.location.reload();
-                }}
-              >
-                刷新页面
-              </Button>
-            </div>
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => {
+                window.location.reload();
+              }}
+            >
+              刷新页面
+            </Button>
           </section>
         </div>
       )}
 
-      {!booting &&
+      {bootDone &&
         !restoreBlocked &&
-        (authScreenOpen ? (
+        (activeUser === null ? (
+          <AuthScreen mode="login" restoreError={restoreError} />
+        ) : addingAccount ? (
           <AuthScreen
-            mode={authScreenMode}
-            restoreError={restoreError}
+            mode="add"
             onBack={() => {
-              setAuthScreenOpen(false);
+              setAddingAccount(false);
             }}
           />
         ) : (
           <AppShell
-            onLogin={() => {
-              setAuthScreenMode("login");
-              setAuthScreenOpen(true);
-            }}
+            key={accountKeyOf(activeUser.site, activeUser.username)}
             onAddAccount={() => {
-              setAuthScreenMode("add");
-              setAuthScreenOpen(true);
+              setAddingAccount(true);
             }}
           />
         ))}

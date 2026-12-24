@@ -15,21 +15,22 @@ import {
   type AppErrorDetail,
 } from "@/error/report";
 import { Button } from "@/ui/common/Button";
+import {
+  causeLabelOf,
+  formatErrorTime,
+  statusSummaryOf,
+  targetKindLabelOf,
+} from "@/ui/common/errorPresentation";
 import { useToast } from "@/ui/common/toast";
 
 export interface ErrorOverlayProps {
   report: AppErrorDetail | null;
   onClose: () => void;
-  /** 面向用户的标题, 缺省使用 reports 的 title */
+  /** 面向用户的标题, 缺省使用 report 的 title */
   headline?: string;
 }
 
-const formatTime = (time: Date): string => {
-  const pad = (value: number): string => String(value).padStart(2, "0");
-  return `${time.getFullYear()}-${pad(time.getMonth() + 1)}-${pad(time.getDate())} ${pad(time.getHours())}:${pad(time.getMinutes())}:${pad(time.getSeconds())}`;
-};
-
-/** 错误详情面板: 全面重构为结构化、现代化诊断抽屉，支持精确节点提示与一键复制 */
+/** 全局诊断右侧抽屉: 统一字号与视觉语言，呈现接口状态、节点信息与格式化原始响应 */
 export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
   const toast = useToast();
   const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -39,9 +40,7 @@ export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
   const open = report !== null;
 
   const handleCopy = async (): Promise<void> => {
-    if (report === null) {
-      return;
-    }
+    if (report === null) return;
     try {
       await navigator.clipboard.writeText(formatErrorDetail(report));
       setCopiedId(report.id);
@@ -56,13 +55,11 @@ export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
   };
 
   const handleCopyRaw = async (): Promise<void> => {
-    if (report?.raw === undefined || report.raw === "") {
-      return;
-    }
+    if (report?.raw === undefined || report.raw === "") return;
     try {
       await navigator.clipboard.writeText(formatRawResponse(report.raw));
       setCopiedRaw(true);
-      setTimeout(() => {
+      window.setTimeout(() => {
         setCopiedRaw(false);
       }, 2000);
       toast.push({ title: "原始响应文本已复制", tone: "success" });
@@ -76,9 +73,7 @@ export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
   };
 
   const handleIssue = (): void => {
-    if (report === null) {
-      return;
-    }
+    if (report === null) return;
     window.open(buildIssueUrl(report), "_blank", "noopener,noreferrer");
   };
 
@@ -86,6 +81,7 @@ export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
     report?.raw !== undefined && report.raw !== ""
       ? formatRawResponse(report.raw)
       : "";
+  const causeLabel = causeLabelOf(report?.cause);
 
   return (
     <Dialog.Root
@@ -97,48 +93,27 @@ export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
       }}
     >
       <Dialog.Portal>
-        <Dialog.Backdrop className="uc-backdrop uc-error-backdrop" />
+        <Dialog.Backdrop className="uc-backdrop uc-backdrop--drawer" />
         <Dialog.Popup className="uc-error-panel">
-          {/* 顶部彩色指示条 */}
-          <div className="uc-error-panel__topbar" aria-hidden="true" />
+          <div className="uc-error-panel__ambient" aria-hidden="true" />
 
-          {/* 标题头部 */}
           <header className="uc-error-panel__head">
-            <div className="uc-error-panel__icon-wrap">
-              <span className="uc-error-panel__icon">
-                <IconAlertTriangle size={24} stroke={2} />
-              </span>
-            </div>
+            <span className="uc-error-panel__icon">
+              <IconAlertTriangle size={20} stroke={2} />
+            </span>
 
             <div className="uc-error-panel__heading">
-              <div className="uc-error-panel__capsules">
-                <span className="uc-error-tag uc-error-tag--status">
-                  {report?.status !== undefined
-                    ? `HTTP ${report.status}`
-                    : "接口异常"}
+              <div className="uc-error-panel__tags">
+                <span className="uc-badge uc-badge--danger">
+                  {statusSummaryOf(report)}
                 </span>
-                {report?.cause !== undefined && (
-                  <span className="uc-error-tag uc-error-tag--cause uc-mono">
-                    {report.cause}
-                  </span>
+                {causeLabel !== null && (
+                  <span className="uc-badge uc-badge--muted">{causeLabel}</span>
                 )}
-                {report?.targetName !== undefined && (
-                  <span className="uc-error-tag uc-error-tag--target">
-                    {report.targetKind === "chapter"
-                      ? "章节: "
-                      : report.targetKind === "textbook"
-                        ? "教材: "
-                        : "目标: "}
-                    {report.targetName}
-                  </span>
-                )}
-                <span className="uc-error-tag uc-error-tag--time uc-mono">
-                  {report === null ? "" : formatTime(report.time)}
-                </span>
               </div>
 
               <Dialog.Title className="uc-error-panel__title">
-                {headline ?? report?.title ?? "课件同步未能完成"}
+                {headline ?? report?.title ?? "请求诊断详情"}
               </Dialog.Title>
 
               <Dialog.Description className="uc-error-panel__message">
@@ -146,40 +121,42 @@ export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
               </Dialog.Description>
             </div>
 
-            <Dialog.Close className="uc-icon-btn uc-error-panel__close" aria-label="关闭诊断窗口">
-              <IconX size={18} stroke={2} />
+            <Dialog.Close
+              className="uc-icon-btn uc-error-panel__close"
+              aria-label="关闭诊断面板"
+            >
+              <IconX size={18} stroke={1.8} />
             </Dialog.Close>
           </header>
 
-          {/* 诊断详情主体 */}
           <div className="uc-error-panel__body">
-            {/* 诊断指标卡片 */}
             <div className="uc-error-panel__cards">
-              <div className="uc-error-card">
-                <span className="uc-error-card__label">请求接口端点</span>
-                <span className="uc-error-card__value uc-mono" title={report?.endpoint}>
+              <div className="uc-error-card uc-error-card--full">
+                <span className="uc-error-card__label">请求接口地址</span>
+                <code className="uc-error-card__value" title={report?.endpoint}>
                   {report?.endpoint ?? "未记录接口地址"}
-                </span>
+                </code>
               </div>
               <div className="uc-error-card">
-                <span className="uc-error-card__label">响应状态</span>
-                <span className="uc-error-card__value uc-mono">
-                  {report?.status !== undefined ? `${report.status} (OK/FAIL)` : "无响应"}
+                <span className="uc-error-card__label">
+                  所属{targetKindLabelOf(report?.targetKind)}
                 </span>
-              </div>
-              <div className="uc-error-card">
-                <span className="uc-error-card__label">所属节点</span>
                 <span className="uc-error-card__value" title={report?.targetName}>
-                  {report?.targetName ?? "全课程或未定位"}
+                  {report?.targetName ?? "未定位具体节点"}
+                </span>
+              </div>
+              <div className="uc-error-card">
+                <span className="uc-error-card__label">发生时间</span>
+                <span className="uc-error-card__value uc-mono">
+                  {report === null ? "" : formatErrorTime(report.time)}
                 </span>
               </div>
             </div>
 
-            {/* 原始响应展示卡片 */}
             <section className="uc-error-raw">
               <header className="uc-error-raw__head">
                 <div className="uc-error-raw__title-group">
-                  <span>原始接口响应数据</span>
+                  <span>原始接口响应</span>
                   {rawFormatted !== "" && (
                     <span className="uc-error-raw__size uc-mono">
                       {rawFormatted.length} 字符
@@ -214,22 +191,18 @@ export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
             </section>
           </div>
 
-          {/* 底部操作工具条 */}
           <footer className="uc-error-panel__foot">
             <span className="uc-error-panel__privacy">
-              提示: 提交 Issue 或复制错误前，请确认数据中不包含个人账号或敏感凭证。
+              提交 Issue 或分享日志前，请确认其中不含个人账号或敏感凭据。
             </span>
             <div className="uc-error-panel__actions">
-              <Dialog.Close className="uc-btn uc-btn--ghost uc-btn--sm">
-                关闭
-              </Dialog.Close>
               <Button
                 variant="secondary"
                 size="sm"
                 icon={<IconExternalLink size={15} />}
                 onClick={handleIssue}
               >
-                在 GitHub 创建 Issue
+                创建 GitHub Issue
               </Button>
               <Button
                 variant="primary"
@@ -239,7 +212,7 @@ export function ErrorOverlay({ report, onClose, headline }: ErrorOverlayProps) {
                   void handleCopy();
                 }}
               >
-                {copied ? "已复制完整日志" : "复制错误日志"}
+                {copied ? "已复制完整日志" : "复制完整日志"}
               </Button>
             </div>
           </footer>

@@ -15,10 +15,7 @@ import {
   type ToastTone,
 } from "@/ui/common/toast";
 
-/** 自动消失时长(毫秒) */
 const AUTO_DISMISS_MS = 4600;
-
-/** 同时可见的提示上限 */
 const MAX_VISIBLE = 4;
 
 interface ToastItem extends ToastInput {
@@ -27,13 +24,13 @@ interface ToastItem extends ToastInput {
 }
 
 const TONE_ICON: Record<ToastTone, ReactNode> = {
-  info: <IconInfoCircle size={18} stroke={1.8} />,
-  success: <IconCircleCheck size={18} stroke={1.8} />,
-  warning: <IconAlertTriangle size={18} stroke={1.8} />,
-  error: <IconAlertTriangle size={18} stroke={1.8} />,
+  info: <IconInfoCircle size={17} stroke={1.8} />,
+  success: <IconCircleCheck size={17} stroke={1.8} />,
+  warning: <IconAlertTriangle size={17} stroke={1.8} />,
+  error: <IconAlertTriangle size={17} stroke={1.8} />,
 };
 
-/** 提供全局提示条, 并承接逻辑层上报的错误与警告 */
+/** 全局提示条: 支持轻量撤销动作, 并承接逻辑层上报的错误与警告 */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const nextId = useRef(0);
@@ -52,9 +49,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         tone: input.tone ?? "info",
       };
       setItems((current) => [...current.slice(-(MAX_VISIBLE - 1)), item]);
+      const delay = input.durationMs ?? (input.action !== undefined ? 5600 : AUTO_DISMISS_MS);
       window.setTimeout(() => {
         dismiss(item.id);
-      }, AUTO_DISMISS_MS);
+      }, delay);
     },
     [dismiss],
   );
@@ -91,10 +89,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 layout
                 className={`uc-toast uc-toast--${item.tone}`}
                 role={item.tone === "error" ? "alert" : "status"}
-                initial={{ opacity: 0, y: -14, x: 12, scale: 0.97 }}
-                animate={{ opacity: 1, y: 0, x: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -8, x: 8, scale: 0.98 }}
-                transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                initial={{ opacity: 0, y: -10, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -6, scale: 0.98 }}
+                transition={{ type: "spring", stiffness: 460, damping: 36 }}
               >
                 <span className="uc-toast__icon">{TONE_ICON[item.tone]}</span>
                 <span className="uc-toast__text">
@@ -103,6 +101,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                     <span className="uc-toast__desc">{item.description}</span>
                   )}
                 </span>
+                {item.action !== undefined && (
+                  <button
+                    type="button"
+                    className="uc-toast__action"
+                    onClick={() => {
+                      item.action?.onClick();
+                      dismiss(item.id);
+                    }}
+                  >
+                    {item.action.label}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="uc-toast__close"

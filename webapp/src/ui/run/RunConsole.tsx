@@ -1,19 +1,25 @@
 import {
   IconAlertCircle,
   IconAlertTriangle,
-  IconArrowRight,
   IconCircleCheck,
-  IconClock,
+  IconInfoCircle,
   IconPlayerPlay,
   IconRefresh,
   IconRotateClockwise,
-  IconSparkles,
+  IconShieldCheck,
+  IconX,
 } from "@tabler/icons-react";
-import { useMemo, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useCallback, useId, useMemo, useState } from "react";
 
 import { createErrorDetail, type AppErrorDetail } from "@/error/report";
+import {
+  estimateRunQueue,
+  formatDurationCompact,
+  formatDurationRange,
+} from "@/logic/courseware/estimate";
 import { summarizeCourseware } from "@/logic/courseware/statistics";
-import type { UserConfig } from "@/schema/domain/config";
+import { collectPageIds } from "@/logic/courseware/tree";
 import { selectActiveUser, useConfigStore } from "@/state/configStore";
 import { useRunStore } from "@/state/runStore";
 import { AnimatedNumber } from "@/ui/common/AnimatedNumber";
@@ -26,19 +32,27 @@ import { RunSettings } from "@/ui/run/RunSettings";
 import { useRunControl } from "@/ui/run/useRunControl";
 
 export interface RunConsoleProps {
-  onConfigure: () => void;
-  onRequireSelection?: () => void;
-  previewUser?: UserConfig;
+  onCloseSheet?: () => void;
+  onSettingsValidityChange?: (valid: boolean) => void;
 }
 
-/** 首页刷课卡: 直接启动、卡内运行动画、参数配置与停止控制 */
+const formatLogClock = (timestamp: number): string => {
+  const date = new Date(timestamp);
+  const pad = (v: number): string => String(v).padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+};
+
+/** 右侧执行控制与观测面板: 队列预估、平铺参数、实时仪表盘日志与失败项精准重试 */
 export function RunConsole({
-  onConfigure,
-  onRequireSelection,
-  previewUser,
+  onCloseSheet,
+  onSettingsValidityChange,
 }: RunConsoleProps) {
-  const storeUser = useConfigStore(selectActiveUser);
-  const activeUser = storeUser ?? previewUser ?? null;
+  const titleId = useId();
+  const activeUser = useConfigStore(selectActiveUser);
+  const studyTime = useConfigStore((state) => state.config.study_time);
+  const sleepTime = useConfigStore((state) => state.config.sleep_time);
+  const antiDetection = useConfigStore((state) => state.config.anti_detection);
+
   const phase = useRunStore((state) => state.phase);
   const progress = useRunStore((state) => state.progress);
   const antiStage = useRunStore((state) => state.antiDetectionStage);
@@ -48,60 +62,76 @@ export function RunConsole({
   const runSummary = useRunStore((state) => state.runSummary);
   const selectedPageIds = useRunStore((state) => state.selectedPageIds);
   const targetPageIds = useRunStore((state) => state.targetPageIds);
-  const { preparing, startError, start } = useRunControl();
+  const startedAt = useRunStore((state) => state.startedAt);
+  const endedAt = useRunStore((state) => state.endedAt);
+  const cooldown = useRunStore((state) => state.cooldown);
+  const activityLog = useRunStore((state) => state.activityLog);
+  const failedSections = useRunStore((state) => state.failedSections);
 
+  const { preparing, startError, start } = useRunControl();
   const [stopOpen, setStopOpen] = useState(false);
   const [settingsValid, setSettingsValid] = useState(true);
   const [errorReport, setErrorReport] = useState<AppErrorDetail | null>(null);
-  const runBusy = phase === "running" || phase === "stopping";
-  const selectedCount = selectedPageIds.size;
-  const canLaunch = !preparing && settingsValid;
+
+  const handleSettingsValidityChange = useCallback(
+    (valid: boolean): void => {
+      setSettingsValid(valid);
+      onSettingsValidityChange?.(valid);
+    },
+    [onSettingsValidityChange],
+  );
 
   if (activeUser === null) {
-    throw new Error("刷课控制台需要活跃账号");
+    throw new Error("执行面板需要活跃账号");
   }
 
-  // 本轮勾选或锁定的执行目标范围
+  const runBusy = phase === "running" || phase === "stopping";
   const currentScopeIds = targetPageIds.size > 0 ? targetPageIds : selectedPageIds;
-  const scopeSummary = useMemo(
-    () => summarizeCourseware(activeUser.courses, currentScopeIds),
-    [activeUser.courses, currentScopeIds],
-  );
-  // 全局概览统计(用于待命看板与就绪度显示)
+
   const globalSummary = useMemo(
     () => summarizeCourseware(activeUser.courses),
     [activeUser.courses],
   );
+  const scopeSummary = useMemo(
+    () => summarizeCourseware(activeUser.courses, currentScopeIds),
+    [activeUser.courses, currentScopeIds],
+  );
+  const incompleteIds = useMemo(
+    () => collectPageIds(activeUser.courses, true),
+    [activeUser.courses],
+  );
 
+  // 未手动勾选时，预估面板以“全部待完成页”展示一键启动后的规模
+  const effectivePreviewIds = useMemo(
+    () => (selectedPageIds.size > 0 ? selectedPageIds : new Set(incompleteIds)),
+    [selectedPageIds, incompleteIds],
+  );
+  const queueEstimate = useMemo(
+    () =>
+      estimateRunQueue(
+        activeUser.courses,
+        runBusy ? currentScopeIds : effectivePreviewIds,
+        studyTime,
+        sleepTime,
+        antiDetection,
+      ),
+    [
+      activeUser.courses,
+      runBusy,
+      currentScopeIds,
+      effectivePreviewIds,
+      studyTime,
+      sleepTime,
+      antiDetection,
+    ],
+  );
+
+  const hasCourses = globalSummary.pageCount > 0;
   const hasUnfinishedTargets = scopeSummary.remainingPages > 0;
   const hasSkippedSections =
-    runSummary !== null && (runSummary.skippedSections > 0 || runSummary.failedUploads > 0);
+    runSummary !== null &&
+    (runSummary.skippedSections > 0 || runSummary.failedUploads > 0);
   const isPartial = !stopRequested && (hasUnfinishedTargets || hasSkippedSections);
-
-  const startRun = (): void => {
-    if (!settingsValid || storeUser === null) {
-      return;
-    }
-    if (selectedCount === 0) {
-      onRequireSelection?.();
-      return;
-    }
-    void start();
-  };
-
-  const resetRun = (): void => {
-    useRunStore.getState().resetRun();
-  };
-
-  const openRunError = (): void => {
-    setErrorReport(
-      errorDetail ??
-        createErrorDetail({
-          title: "刷课中断",
-          message: errorMessage ?? "运行过程中遇到异常情况，请查看具体信息。",
-        }),
-    );
-  };
 
   const status = resolveRunStatus({
     phase,
@@ -110,25 +140,65 @@ export function RunConsole({
     isPartial,
   });
 
-  const hasCourses = globalSummary.pageCount > 0;
+  const handlePrimaryLaunch = (): void => {
+    if (!settingsValid || preparing) {
+      return;
+    }
+    if (selectedPageIds.size > 0) {
+      void start();
+      return;
+    }
+    if (incompleteIds.length > 0) {
+      void start(new Set(incompleteIds));
+    }
+  };
+
+  const handleRetryFailed = (): void => {
+    const retryIds = failedSections.flatMap((section) => section.pageIds);
+    if (retryIds.length === 0) {
+      return;
+    }
+    void start(new Set(retryIds));
+  };
+
+  const openRunError = (): void => {
+    setErrorReport(
+      errorDetail ??
+        createErrorDetail({
+          title: "学习任务异常中断",
+          message: errorMessage ?? "执行过程中遇到异常响应，请查看错误详情。",
+        }),
+    );
+  };
+
+  const elapsedSec =
+    startedAt !== null && endedAt !== null
+      ? Math.max(1, Math.round((endedAt - startedAt) / 1000))
+      : null;
+
+  const videoPct =
+    queueEstimate.totalPages > 0
+      ? (queueEstimate.videoPages / queueEstimate.totalPages) * 100
+      : 0;
+  const questionPct =
+    queueEstimate.totalPages > 0
+      ? (queueEstimate.questionPages / queueEstimate.totalPages) * 100
+      : 0;
+  const docPct =
+    queueEstimate.totalPages > 0
+      ? ((queueEstimate.documentPages + queueEstimate.otherPages) /
+          queueEstimate.totalPages) *
+        100
+      : 0;
 
   return (
-    <section
-      className="uc-run-console"
-      id="run-console"
-      aria-labelledby="uc-run-title"
-    >
-      <div className="uc-run-console__aurora" aria-hidden="true" />
-
-      {/* 刷课卡顶部标题与全局状态药丸 */}
-      <header className="uc-run-console__head">
-        <div className="uc-card__label">
-          <span className="uc-card__icon">
-            <IconClock size={16} stroke={1.8} />
-          </span>
-          <span id="uc-run-title">自动刷课</span>
+    <aside className="uc-inspector" aria-labelledby={titleId}>
+      <div className="uc-inspector__ambient" aria-hidden="true" />
+      <header className="uc-inspector__head">
+        <div className="uc-inspector__title-group">
+          <h2 id={titleId}>执行控制</h2>
         </div>
-        <div className="uc-run-console__head-meta">
+        <div className="uc-inspector__head-right">
           <span
             className={`uc-status-pill ${
               status.tone === "live"
@@ -141,280 +211,376 @@ export function RunConsole({
             <span className="uc-status-pill__dot" />
             {status.label}
           </span>
+          {onCloseSheet !== undefined && (
+            <button
+              type="button"
+              className="uc-icon-btn uc-icon-btn--sm"
+              aria-label="关闭控制面板"
+              onClick={onCloseSheet}
+            >
+              <IconX size={16} />
+            </button>
+          )}
         </div>
       </header>
 
-      <div className="uc-run-console__body">
-        {/* 运行完成状态卡片 */}
-        {phase === "finished" && !runBusy && (
-          <div
-            className={`uc-console-finish ${
-              isPartial ? "uc-console-finish--warning" : ""
-            }`}
+      <div className="uc-inspector__body">
+        <AnimatePresence mode="wait" initial={false}>
+        {/* 待命态: 队列构成与耗时预估 + 平铺参数 */}
+        {phase === "idle" && hasCourses && (
+          <motion.div
+            key="idle"
+            className="uc-inspector__idle"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2 }}
           >
-            <div className="uc-console-finish__icon-wrap">
-              <span className="uc-console-finish__icon" aria-hidden="true">
+            <section className="uc-queue-card" aria-label="本次执行队列预估">
+              <div className="uc-queue-card__top">
+                <div>
+                  <span className="uc-queue-card__kicker">
+                    {selectedPageIds.size > 0 ? "已选执行范围" : "待完成队列预览"}
+                  </span>
+                  <strong className="uc-queue-card__headline">
+                    {queueEstimate.totalPages > 0 ? (
+                      <>
+                        <AnimatedNumber value={queueEstimate.totalPages} /> 个页面 ·{" "}
+                        <AnimatedNumber value={queueEstimate.sectionCount} /> 个小节
+                      </>
+                    ) : (
+                      "当前全部页面已完成"
+                    )}
+                  </strong>
+                </div>
+                {antiDetection && (
+                  <span className="uc-badge uc-badge--warning">反刷课开启</span>
+                )}
+              </div>
+
+              {queueEstimate.totalPages > 0 && (
+                <>
+                  <div className="uc-queue-mix" aria-hidden="true">
+                    {videoPct > 0 && (
+                      <span className="is-video" style={{ width: `${videoPct}%` }} />
+                    )}
+                    {questionPct > 0 && (
+                      <span className="is-question" style={{ width: `${questionPct}%` }} />
+                    )}
+                    {docPct > 0 && (
+                      <span className="is-doc" style={{ width: `${docPct}%` }} />
+                    )}
+                  </div>
+
+                  <div className="uc-queue-legend">
+                    <span>
+                      <i className="is-video" />
+                      视频 <b className="uc-mono">{queueEstimate.videoPages}</b>
+                    </span>
+                    <span>
+                      <i className="is-question" />
+                      题目 <b className="uc-mono">{queueEstimate.questionPages}</b>
+                    </span>
+                    <span>
+                      <i className="is-doc" />
+                      文档 <b className="uc-mono">{queueEstimate.documentPages + queueEstimate.otherPages}</b>
+                    </span>
+                  </div>
+
+                  <div className="uc-queue-metrics">
+                    <div className="uc-queue-metric">
+                      <span>预计运行耗时</span>
+                      <strong className="uc-mono">
+                        约 {formatDurationCompact(queueEstimate.estimatedRunSeconds)}
+                      </strong>
+                    </div>
+                    <div className="uc-queue-metric">
+                      <span>上报累计时长</span>
+                      <strong className="uc-mono">
+                        {formatDurationRange(
+                          queueEstimate.reportedMinSeconds,
+                          queueEstimate.reportedMaxSeconds,
+                        )}
+                      </strong>
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {startError !== null && (
+                <div className="uc-alert uc-alert--danger" role="alert">
+                  <IconAlertTriangle size={15} />
+                  <span>{startError}</span>
+                </div>
+              )}
+            </section>
+
+            <RunSettings
+              disabled={runBusy || preparing}
+              onValidityChange={handleSettingsValidityChange}
+            />
+          </motion.div>
+        )}
+
+        {/* 运行态 */}
+        {runBusy && (
+          <motion.div
+            key="live"
+            className="uc-inspector__stage"
+            initial={{ opacity: 0, scale: 0.985, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.985, y: -6 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <RunLive
+              progress={progress}
+              summary={scopeSummary}
+              antiStage={antiStage}
+              stopRequested={stopRequested}
+              startedAt={startedAt}
+              cooldown={cooldown}
+              activityLog={activityLog}
+              estimatedTotalSeconds={queueEstimate.estimatedRunSeconds}
+              onRequestStop={() => {
+                setStopOpen(true);
+              }}
+            />
+          </motion.div>
+        )}
+
+        {/* 完成复盘态 */}
+        {phase === "finished" && !runBusy && (
+          <motion.div
+            key="finished"
+            className="uc-finish-view"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          >
+            <div
+              className={`uc-finish-banner ${
+                isPartial ? "is-warning" : "is-success"
+              }`}
+            >
+              <span className="uc-finish-banner__icon">
                 {isPartial ? (
-                  <IconAlertCircle size={40} stroke={1.5} />
+                  <IconAlertCircle size={22} />
                 ) : (
-                  <IconCircleCheck size={40} stroke={1.5} />
+                  <IconCircleCheck size={22} />
                 )}
               </span>
-              <span className="uc-console-finish__ring" aria-hidden="true" />
+              <div>
+                <strong>
+                  {stopRequested
+                    ? "任务已安全停止"
+                    : isPartial
+                      ? "本轮结束，存在未完成小节"
+                      : "本轮学习任务全部完成"}
+                </strong>
+                <p>
+                  {elapsedSec !== null ? `本次用时 ${formatDurationCompact(elapsedSec)} · ` : ""}
+                  完成 {progress.completedSections} 个小节，范围进度 {scopeSummary.completedPages}/
+                  {scopeSummary.pageCount} 页。
+                </p>
+              </div>
             </div>
 
-            <span className="uc-console-finish__kicker">
-              {stopRequested
-                ? "手动中止"
-                : isPartial
-                  ? "部分内容未能完成"
-                  : "全部处理完毕"}
-            </span>
-            <h2>
-              {stopRequested
-                ? progress.completedSections > 0
-                  ? `已完成 ${progress.completedSections} 个小节，在此平稳停止`
-                  : "刷课已停止，未完成任何小节"
-                : isPartial
-                  ? progress.completedSections === 0
-                    ? "本轮未能成功完成任何小节"
-                    : `已完成 ${progress.completedSections} 个小节，部分小节未能成功`
-                  : "本轮设定的全部课件已顺利完成"}
-            </h2>
-            <p>
-              {stopRequested
-                ? hasUnfinishedTargets
-                  ? `本轮勾选的内容中还有 ${scopeSummary.remainingPages} 个页面未完成，随时可继续处理。`
-                  : "本轮勾选的内容已全部处理完毕。"
-                : isPartial
-                  ? hasSkippedSections
-                    ? `${runSummary?.skippedSections ?? 0} 个小节初始化受阻，${runSummary?.failedUploads ?? 0} 个小节上报受阻已跳过。本轮剩余 ${scopeSummary.remainingPages} 个页面仍未完成。`
-                    : `本轮勾选的内容中还有 ${scopeSummary.remainingPages} 个页面未完成，随时可继续处理。`
-                  : `本轮勾选的 ${scopeSummary.pageCount} 个页面已全部处理完毕。`}
-            </p>
-
-            <div className="uc-console-finish__stats">
-              <div className="uc-console-finish__stat-item">
+            <div className="uc-finish-stats">
+              <div>
+                <span>完成小节</span>
                 <strong className="uc-mono">{progress.completedSections}</strong>
-                <span>本轮完成小节</span>
               </div>
-              <div className="uc-console-finish__stat-item">
+              <div>
+                <span>完成页面</span>
                 <strong className="uc-mono">{scopeSummary.completedPages}</strong>
-                <span>本轮完成页面</span>
               </div>
-              <div className="uc-console-finish__stat-item">
-                <strong className="uc-mono">{scopeSummary.pageCount}</strong>
-                <span>本轮勾选总量</span>
+              <div>
+                <span>跳过/失败</span>
+                <strong className="uc-mono">
+                  {(runSummary?.skippedSections ?? 0) + (runSummary?.failedUploads ?? 0)}
+                </strong>
               </div>
             </div>
 
-            <div className="uc-console-finish__actions">
-              <Button
-                variant="primary"
-                size="md"
-                icon={<IconRotateClockwise size={16} />}
-                onClick={resetRun}
-              >
-                完成并返回就绪
-              </Button>
-            </div>
-          </div>
-        )}
+            {failedSections.length > 0 && (
+              <section className="uc-failed-list" aria-label="未完成小节清单">
+                <header className="uc-failed-list__head">
+                  <span>受阻小节 ({failedSections.length})</span>
+                  <button
+                    type="button"
+                    className="uc-text-link"
+                    onClick={handleRetryFailed}
+                  >
+                    仅重试这些小节
+                  </button>
+                </header>
+                <ul>
+                  {failedSections.map((item) => (
+                    <li key={item.sectionKey}>
+                      <div>
+                        <strong>{item.sectionName}</strong>
+                        <span>
+                          {item.courseName} › {item.chapterName}
+                        </span>
+                      </div>
+                      <span className="uc-badge uc-badge--warning">
+                        {item.cause === "initialize" ? "初始化受阻" : "上报失败"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
 
-        {/* 异常中断状态卡片 */}
-        {phase === "error" && !runBusy && (
-          <div className="uc-console-finish uc-console-finish--error">
-            <div className="uc-console-finish__icon-wrap">
-              <span className="uc-console-finish__icon" aria-hidden="true">
-                <IconAlertTriangle size={38} stroke={1.5} />
-              </span>
-              <span className="uc-console-finish__ring" aria-hidden="true" />
-            </div>
-
-            <span className="uc-console-finish__kicker">执行出现异常</span>
-            <h2>本轮刷课未能继续</h2>
-            <p>{errorMessage ?? "请求过程中遇到了异常响应，可查看错误日志详情。"}</p>
-
-            <div className="uc-console-finish__actions">
-              <Button
-                variant="primary"
-                size="md"
-                icon={<IconRefresh size={16} />}
-                onClick={startRun}
-              >
-                重新尝试启动
-              </Button>
-              <Button variant="ghost" size="md" onClick={openRunError}>
-                查看错误详情
-              </Button>
-              <Button variant="secondary" size="md" onClick={resetRun}>
-                复位控制台
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {/* 课件为空的引导视图 */}
-        {phase === "idle" && !hasCourses && (
-          <div className="uc-console-empty">
-            <div className="uc-console-empty__card">
-              <div className="uc-console-empty__art" aria-hidden="true">
-                <span className="uc-console-empty__halo" />
-                <span className="uc-console-empty__core">
-                  <IconSparkles size={32} />
-                </span>
-              </div>
-
-              <h3>课件库尚未选择课程</h3>
-              <p>
-                在启动自动刷课之前，请先从右侧或下方配置向导中选择要学习的课程与对应教材。
-              </p>
-
-              <div className="uc-console-empty__actions">
+            <div className="uc-finish-actions">
+              {failedSections.length > 0 && (
                 <Button
                   variant="primary"
                   size="md"
-                  icon={<IconArrowRight size={16} />}
-                  onClick={onConfigure}
+                  block
+                  icon={<IconRefresh size={15} />}
+                  onClick={handleRetryFailed}
                 >
-                  新增课件
+                  仅重试 {failedSections.length} 个失败小节
                 </Button>
+              )}
+              <Button
+                variant={failedSections.length > 0 ? "secondary" : "primary"}
+                size="md"
+                block
+                icon={<IconRotateClockwise size={15} />}
+                onClick={() => {
+                  useRunStore.getState().resetRun();
+                }}
+              >
+                返回就绪状态
+              </Button>
+            </div>
+
+            {activityLog.length > 0 && (
+              <div className="uc-live__log-panel uc-finish-log">
+                <header className="uc-live__log-head">
+                  <span>本轮执行记录</span>
+                  <span className="uc-mono">{activityLog.length} 条</span>
+                </header>
+                <div className="uc-live__log-list">
+                  {activityLog.map((entry) => (
+                    <div
+                      key={entry.id}
+                      className={`uc-live__log-item is-${entry.level}`}
+                    >
+                      <span className="uc-live__log-icon">
+                        {entry.level === "success" ? (
+                          <IconCircleCheck size={13} />
+                        ) : entry.level === "warning" || entry.level === "error" ? (
+                          <IconAlertTriangle size={13} />
+                        ) : (
+                          <IconInfoCircle size={13} />
+                        )}
+                      </span>
+                      <div className="uc-live__log-body">
+                        <div className="uc-live__log-title">{entry.title}</div>
+                        {entry.detail !== undefined && (
+                          <div className="uc-live__log-detail">{entry.detail}</div>
+                        )}
+                      </div>
+                      <span className="uc-live__log-time uc-mono">
+                        {formatLogClock(entry.timestamp)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </motion.div>
+        )}
+
+        {/* 异常中断态 */}
+        {phase === "error" && !runBusy && (
+          <motion.div
+            key="error"
+            className="uc-finish-view"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2 }}
+          >
+            <div className="uc-finish-banner is-error">
+              <span className="uc-finish-banner__icon">
+                <IconAlertTriangle size={22} />
+              </span>
+              <div>
+                <strong>执行遇到异常中断</strong>
+                <p>{errorMessage ?? "平台返回了异常响应，请查看完整错误详情。"}</p>
               </div>
             </div>
-          </div>
-        )}
 
-        {/* 待命与准备启动状态 */}
-        {phase === "idle" && hasCourses && (
-          <div className="uc-run-console__idle">
-            {/* 核心启动区与就绪看板 */}
-            <div className="uc-console-hub">
-              {/* 启动枢纽 */}
-              <div className="uc-console-launch">
-                <span className="uc-console-launch__ring" aria-hidden="true" />
-                <span
-                  className="uc-console-launch__ring uc-console-launch__ring--inner"
-                  aria-hidden="true"
-                />
-                <button
-                  type="button"
-                  className={`uc-console-launch__button ${selectedCount === 0 ? "is-selection-needed" : ""}`}
-                  aria-label={
-                    preparing
-                      ? "正在准备刷课任务"
-                      : selectedCount === 0
-                        ? "未勾选课件，点击前往课件库勾选"
-                        : "开始执行刷课"
-                  }
-                  disabled={!canLaunch}
-                  onClick={startRun}
-                >
-                  {preparing ? (
-                    <span className="uc-spinner uc-spinner--lg" />
-                  ) : (
-                    <IconPlayerPlay size={36} fill="currentColor" stroke={0} />
-                  )}
-                </button>
-                <strong className="uc-console-launch__title">
-                  {preparing
-                    ? "正在准备中…"
-                    : selectedCount === 0
-                      ? "请勾选课件"
-                      : "开始刷课"}
-                </strong>
-              </div>
-
-              {/* 课件就绪看板 */}
-              <div className="uc-console-readiness">
-                <div className="uc-console-readiness__head">
-                  <div className="uc-console-readiness__title-wrap">
-                    <span className="uc-eyebrow">课件就绪度</span>
-                    <strong className="uc-console-readiness__title">
-                      {globalSummary.courseCount} 门课程 · {globalSummary.textbookCount} 本教材
-                    </strong>
-                  </div>
-                  <div className="uc-console-readiness__percent-wrap">
-                    <span className="uc-console-readiness__percent uc-mono">
-                      <AnimatedNumber value={globalSummary.percent} />
-                      <small>%</small>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="uc-console-readiness__bar">
-                  <span style={{ width: `${globalSummary.percent}%` }} />
-                </div>
-
-                <div className="uc-console-readiness__metrics">
-                  <div className="uc-console-readiness__metric">
-                    <strong className="uc-mono">
-                      <AnimatedNumber value={globalSummary.completedPages} />
-                    </strong>
-                    <span>已完成页面</span>
-                  </div>
-                  <div className="uc-console-readiness__metric is-highlight">
-                    <strong className="uc-mono">
-                      <AnimatedNumber value={globalSummary.remainingPages} />
-                    </strong>
-                    <span>待完成页面</span>
-                  </div>
-                  <div className="uc-console-readiness__metric">
-                    <strong className="uc-mono">
-                      <AnimatedNumber value={globalSummary.sectionCount} />
-                    </strong>
-                    <span>覆盖小节数</span>
-                  </div>
-                </div>
-
-                <div className="uc-console-readiness__selection-hint">
-                  {selectedCount > 0 ? (
-                    <span>
-                      已勾选 <b>{selectedCount}</b> 个待刷页面
-                    </span>
-                  ) : (
-                    <span className="is-warning">
-                      请在右侧课件库中勾选要学习的内容
-                    </span>
-                  )}
-                </div>
-
-                {startError !== null && (
-                  <div
-                    className="uc-alert uc-alert--danger uc-console-readiness__error"
-                    role="alert"
-                  >
-                    <IconAlertTriangle size={16} />
-                    <span>{startError}</span>
-                  </div>
-                )}
-              </div>
+            <div className="uc-finish-actions">
+              <Button
+                variant="primary"
+                size="md"
+                block
+                icon={<IconRefresh size={15} />}
+                onClick={handlePrimaryLaunch}
+              >
+                重新尝试启动
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                block
+                onClick={openRunError}
+              >
+                查看完整错误详情
+              </Button>
+              <Button
+                variant="ghost"
+                size="md"
+                block
+                onClick={() => {
+                  useRunStore.getState().resetRun();
+                }}
+              >
+                复位面板
+              </Button>
             </div>
-          </div>
+          </motion.div>
         )}
-
-        {/* 运行中实时状态视图 */}
-        {runBusy && (
-          <RunLive
-            progress={progress}
-            summary={scopeSummary}
-            antiStage={antiStage}
-            stopRequested={stopRequested}
-            onRequestStop={() => {
-              setStopOpen(true);
-            }}
-          />
-        )}
-
-        {/* 参数调节面板: 待命状态可调, 运行状态锁定展示当前生效参数 */}
-        {hasCourses && phase !== "finished" && phase !== "error" && (
-          <RunSettings
-            disabled={runBusy || preparing}
-            onValidityChange={setSettingsValid}
-          />
-        )}
+        </AnimatePresence>
       </div>
 
-      {/* 安全停止确认对话框: 运行结束后自动关闭 */}
+      {/* 待命态吸底主启动区: 专属流光能量启动按钮 */}
+      {phase === "idle" && hasCourses && (
+        <footer className="uc-inspector__foot">
+          <Button
+            variant="primary"
+            size="lg"
+            block
+            className="uc-launch-btn"
+            loading={preparing}
+            disabled={
+              !settingsValid ||
+              (selectedPageIds.size === 0 && incompleteIds.length === 0)
+            }
+            icon={<IconPlayerPlay size={16} fill="currentColor" stroke={0} />}
+            onClick={handlePrimaryLaunch}
+          >
+            {preparing
+              ? "正在准备执行…"
+              : selectedPageIds.size > 0
+                ? `开始学习 · ${selectedPageIds.size} 页`
+                : incompleteIds.length > 0
+                  ? `一键选待刷并开始 · ${incompleteIds.length} 页`
+                  : "所有页面均已完成"}
+          </Button>
+          <div className="uc-inspector__foot-note">
+            <IconShieldCheck size={13} />
+            <span>运行中自动启用防休眠，随时可于小节检查点安全停止</span>
+          </div>
+        </footer>
+      )}
+
       <ConfirmDialog
         open={stopOpen && runBusy}
         onClose={() => {
@@ -424,21 +590,20 @@ export function RunConsole({
           useRunStore.getState().requestStop();
           setStopOpen(false);
         }}
-        title="确认停止刷课？"
+        title="确认停止当前任务？"
         danger
         confirmText="确认停止"
       >
-        系统将在当前小节上报并完成检查点后安全退出。所有已成功上报的节与时长记录均会完整保存，后续可继续处理剩余内容。
+        系统将在当前检查点平稳停止，已成功上报的小节进度都会保留在平台与本地记录中。
       </ConfirmDialog>
 
-      {/* 结构化错误详情抽屉 */}
       <ErrorOverlay
         report={errorReport}
-        headline="刷课遇到异常中断"
+        headline="学习任务异常中断"
         onClose={() => {
           setErrorReport(null);
         }}
       />
-    </section>
+    </aside>
   );
 }

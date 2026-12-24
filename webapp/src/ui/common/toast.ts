@@ -3,11 +3,19 @@ import { createContext, useContext } from "react";
 /** 提示条语气 */
 export type ToastTone = "info" | "success" | "warning" | "error";
 
+/** 提示条附带动作(如撤销) */
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 /** 一条提示的内容 */
 export interface ToastInput {
   title: string;
   description?: string;
   tone?: ToastTone;
+  action?: ToastAction;
+  durationMs?: number;
 }
 
 /** 提示上下文值 */

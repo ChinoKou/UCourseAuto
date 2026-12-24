@@ -6,26 +6,26 @@
 
 webapp 是 UCourseAuto 的网页版子项目：纯静态网页（React 19 + TypeScript），部署于 Cloudflare Pages，功能与 cli 子项目对等。所有对 优学院 平台的请求由用户浏览器直连发出，无任何服务端参与。
 
-界面由顶栏与核心内容区组成：顶栏左侧为品牌标识、GitHub 入口与一级菜单导航（首页、工作台与课件库），右侧依次是运行状态、外观按钮与账号入口；工作台由刷课卡与课件库卡两张自适应卡片组成，占满顶栏以下的可用空间；未登录用户访问工作台或课件库时呈现毛玻璃遮罩并提示登录。刷课卡直接启动并承载运行动画，模式、冷却、逐类时长与检测开关全部在同一张卡上调整，设置不设独立页面；课件库卡展示五层课件树与实时进度；完整树编辑器支持任意层级勾选、半选与行级删除。错误与警告在右上角即时提示，需要排查的失败提供可复制的错误详情与 Issue 入口。支持浅色、深色与跟随系统三种外观；启动时先完成字体与登录态结算，再进入内容。
+未登录访问呈现分屏欢迎登录界面，左侧展示流动极光舞台、产品特性与跨端动态演进的微缩工作台预览，右侧直接放置已保存账号列表与登录表单；已登录进入唯一三栏主工作空间，左侧导航栏、中央工作画布与右侧面板在课程视图与导入视图间共享固定三栏几何网格与 54px 顶栏基线：左侧导航栏将全局唯一的「导入课件」入口置于「课件范围」上方，并统一承载全部课件汇总、各门课程切换与触控端原位管理删除、`Ctrl/⌘ + K` 全局命令面板、账号入口与三态外观切换（本地尚无课程时自动激活「导入课件」视图）；中央课件工作区统一承载搜索、状态与类型筛选、单按钮文字折叠展开控件、四/五层课件树、单语义勾选与底部毛玻璃选区整理条（支持仅留待完成、取消选择与移除所选，全部级别的移除均支持 5 秒内版本校验撤销）；右侧执行控制面板集中承载唯一桌面端学习启动入口、任务队列构成与耗时预估、平铺运行参数（非线性刻度连续冷却滑块、三行时长表单、反刷课开关）、运行期实时双轨环形仪表盘与活动日志时间线，以及完成后异常小节复盘与一键重试失败项。切入「导入课件」视图后，中栏以自适应双列卡片网格呈现课程筛选与勾选，桌面端右栏以同构面板即时联动确认待导入教材并配吸底流光启动按钮；开始同步后中栏切换为全高实时解析进度树，右栏以同构双轨环形仪表盘观测进度并在报错暂停时就地展示结构化内联诊断（支持一键展开宽屏抽屉、跳过受阻项继续或重新尝试），零跳过完成时平滑切入「全部课件」视图，存在跳过项时停留展示结果汇总供核对。移动端切换为双行精简顶栏（顶部合并导航菜单、当前标题、范围进度与账号入口，次行按需展开搜索与筛选）、左侧导航抽屉、课程卡内原地展开教材勾选与底部常驻停靠条（课程态点击运行参数展开底部控制抽屉，同步态上下分屏并在横屏矮视口下自动滚动）。全局错误诊断统一以右侧抽屉呈现。支持浅色、深色与跟随系统三种外观。
 
-- `index.html` — 入口页面、内联启动画面与首屏主题脚本
-- `src/main.tsx` — 挂载入口（字体、样式、静态启动画面淡出、装配根端口注入）
+- `index.html` — 入口页面、首屏主题脚本与零白屏静态首屏启动罩（React 挂载后无缝交接给 `BootScreen`）
+- `src/main.tsx` — 挂载入口（字体、样式、装配根端口注入）
 - `src/App.tsx` — 端口注入、主题、提示与全局动效降级的装配
-- `src/styles/` — 样式按目录分组，`index.css` 只做导入：`tokens.css`（设计令牌）；`base/`（`reset` 重置、`utilities` 工具类、`brand` 品牌与头像、`feedback` 空状态与骨架）；`controls/`（`button`、`form`、`switch`、`badge`、`progress`、`tree`）；`shell/`（`topbar` 顶栏、`frame` 页面骨架、`card` 卡片、`boot` 启动画面）；`overlays/`（`dialog` 弹窗与抽屉、`toast` 提示条、`error-panel` 错误详情）；`features/` 下按界面分组：`auth/`、`account/`、`server/`、`dashboard/`（`home`、`run-console`、`run-console-live`、`run-settings`、`library-card`）、`library/`（`library`、`toolbar`、`wizard`）
+- `src/styles/` — 样式按目录分组，`index.css` 只做导入：`tokens.css`（设计令牌）；`base/`（`reset`、`utilities`、`brand`、`feedback`）；`controls/`（`button`、`form`、`switch`、`badge`、`tree`）；`shell/`（`boot`、`workspace`）；`overlays/`（`dialog`、`toast`、`error-panel`、`command`）；`features/` 下按界面分组：`auth/`、`account/`、`server/`、`workspace/`（`courseware-pane`、`inspector`）、`library/`（`wizard`）
 - `src/schema/protocol/` — 按接口划分的 zod 协议模型（登录、课程列表、教材列表、教材目录、章内容、学习记录、题目答案、当前用户、上报体）
-- `src/schema/domain/` — 域模型（课件树、课程与教材、配置、进度与检测阶段、站点）
+- `src/schema/domain/` — 域模型（课件树、课程与教材、配置、进度与活动日志、站点）
 - `src/schema/parse.ts` — 响应校验入口
 - `src/net/` — fetch 封装（Authorization 注入、超时、重试）
 - `src/crypto/` — sync 上报 DES 加解密，加密的唯一来源
 - `src/apis/` — 优学院 平台接口封装（auth、course）与统一结果类型，只做请求与响应解析
-- `src/logic/` — 纯函数规则：`courseware/`（树查找与删除、组装、统计）、`studyRecord/`（上报体构造、学习记录写回）
-- `src/usecases/` — 业务动作：`ports.ts`（端口与观察者）、`signIn.ts`、`configureCourseware.ts`、`pruneCourseware.ts`、`runCourseware.ts`、`runLock.ts`
+- `src/logic/` — 纯函数规则：`courseware/`（树查找与删除、组装、统计、队列耗时估算）、`studyRecord/`（上报体构造、学习记录写回）
+- `src/usecases/` — 业务动作：`ports.ts`、`signIn.ts`、`configureCourseware.ts`、`pruneCourseware.ts`、`runCourseware.ts`、`runTelemetry.ts`、`runLock.ts`
 - `src/composition/` — 装配根，把平台接口与状态层绑定为端口
 - `src/storage/` — localStorage 读写与迁移（键名与序列化集中于此）
 - `src/state/` — zustand stores（configStore、runStore）
-- `src/error/` — 错误与警告通道（结构化错误详情、右上角提示事件、复制与 Issue 文本）
-- `src/ui/` — 组件与视图：`app/`（启动、外壳、hash 路由、端口上下文）、`auth/`、`account/`、`dashboard/`（刷课控制台、课件库卡片）、`library/`（树编辑器、配置向导）、`run/`（首页启动流程、卡内运行动画与设置、检测开关）、`common/`（基础控件、共用课件树、弹层与错误面板）、`theme/`（主题与右上角外观按钮）、`motion/`
-- `tests/` — vitest 单元测试，业务动作的测试位于 `tests/usecases/`；`tests/fixtures/` 为真实响应样本与 cli 侧加密样本（个人字段已抹除）
+- `src/error/` — 错误与警告通道（结构化错误详情、提示事件、复制与 Issue 文本）
+- `src/ui/` — 组件与视图：`app/`（启动、主工作空间外壳、hash 路由、标签页标题同步、关于弹窗、端口上下文）、`auth/`、`account/`、`workspace/`（左栏全局导航、中央统一课件树工作区）、`library/`（三栏导入状态机、选课与解析树主画布、右侧教材确认与同步诊断面板、同步进度树）、`run/`（右侧执行控制台、实时仪表盘与活动日志、平铺参数与非线性冷却映射、检测开关）、`common/`（基础控件、共用课件树、命令面板、弹层与错误面板）、`theme/`、`motion/`
+- `tests/` — vitest 单元测试，业务动作的测试位于 `tests/usecases/`；`tests/fixtures/` 为协议响应样本与 cli 侧加密样本（个人字段已抹除）
 - 导入规范：所有 import 经 `@/` 别名从子项目根开始（`import { xxx } from "@/apis/auth"`），同级模块之间同样如此
 - 不入库：`node_modules/`、`dist/`
 
@@ -48,8 +48,8 @@ webapp 是 UCourseAuto 的网页版子项目：纯静态网页（React 19 + Type
 
 1. `schema/` 只放 zod 模型与站点解析函数，被所有层引用，自身不导入 apis/logic/ui。
 2. `apis/` 只做 HTTP 调用与响应解析，站点地址由调用方传入 `Site` 对象；重试与超时策略统一在 `net/`；失败以 `PlatformResult` 返回，不调用提示通道。
-3. `logic/` 只放纯函数：课件树的查找与删除、目录与章内容组装、学习记录写回、上报体构造与统计。
-4. `usecases/` 是配置、刷课、清理、登录四个业务阶段的编排点；平台调用、sleep、随机数、进度上报、停止检查、反刷课分段全部经端口注入，不引用状态层。
+3. `logic/` 只放纯函数：课件树的查找与删除、目录与章内容组装、学习记录写回、上报体构造、统计与队列耗时估算。
+4. `usecases/` 是配置、刷课、清理、登录四个业务阶段的编排点；平台调用、sleep、随机数、进度与活动日志上报、停止检查、反刷课分段全部经端口注入，不引用状态层。
 5. `composition/browser.ts` 是唯一同时引用状态层与访问层的模块，其余模块不得引用装配根。
 6. `ui/` 不直接调用 `apis/`，一律经 `state/` 或 `usecases/` 触发；课件树的遍历顺序即刷课顺序，容器一律用数组。
 7. 协议加密只由 `crypto/` 提供；禁止臆造字段取值与防御分支。
@@ -81,22 +81,20 @@ webapp 是 UCourseAuto 的网页版子项目：纯静态网页（React 19 + Type
 
 ## 5. 界面与动效
 
-1. 设计令牌全部定义在 `src/styles/tokens.css`；组件与页面样式引用 CSS 变量，禁止在 TSX 中硬编码颜色、字体与阴影。样式按上表的分组落位，新页面在 `src/styles/features/` 下建目录并在 `src/styles/index.css` 登记导入；禁止把样式重新堆回单个文件，删除组件时同步删除其样式。
-2. 主题由 `ThemeProvider` 维护，`data-theme` 写在文档根元素；首屏主题由 `index.html` 的内联脚本在样式加载前设置，避免闪烁。主题偏好键为 `ucourse_theme`，与配置存储分离。
-3. 启动加载由 `AppRoot` 的 `BootScreen` 与 `index.html` 的静态启动画面共同承担：等待 `document.fonts.ready`、配置读取与登录态结算后再进入内容；禁止绕过这两个等待点直接显示页面。
-4. 复杂交互原语统一使用 `@base-ui/react` 的 Dialog、Popover、Select、Switch；按钮、输入、复选框使用原生语义。触达目标不小于 44px。
-5. 动效只改变 `transform` 与 `opacity`；弹簧与变体集中在 `src/ui/motion/presets.ts`。`MotionConfig reducedMotion="user"` 挂在应用入口，CSS 动画同时受 `prefers-reduced-motion` 降级。
-6. 长列表（课件树）一律经 `virtua` 虚拟化；页面滚动容器保持固定高度，不手写窗口化。课件库、配置向导与工作台课件库卡片的树共用 `src/ui/common/Tree.tsx` 的行结构，新增树界面必须复用这一组件。
-7. 刷课没有独立运行页：开始、停止、实时进度与反刷课分段都在工作台的刷课控制台内完成；执行流程由 `usecases/runCourseware.ts` 负责，界面不承载协议调用。
-8. 课件树的编辑粒度覆盖课程、教材、章、节、页面五层：每层都有复选框，父级按后代页面数量呈现全选与半选；行尾删除按钮可以直接移除子树。禁止退回按节批量编辑的单一入口。
-9. 进度、阶段变化与成功状态用动画和局部状态表达；错误与警告经 `src/error/report.ts` 上报，在右上角以提示条出现。
-10. 需要复制的失败（接口异常、配置中断、刷课中断）使用 `ErrorOverlay`：必须展示接口、状态、时间与原始响应，提供复制错误与创建 Issue 两个动作。原始响应可能包含账号信息，提交前必须提示用户检查。
-11. 站点选择固定由「下拉选择 + 管理按钮 + 站点弹层」组成；新增与编辑自定义站点必须填写名称、课程 API 地址、用户 API 地址，并给出地址预览与 http 地址提示。
-12. 品牌图形只有一个来源 `public/favicon.svg`：站点图标、顶栏、登录页与启动画面都引用这个文件，网页内不得再内嵌另一份品牌 SVG。
-13. 页面不设全局最大宽度，也不设页脚：顶栏与内容区按可用宽度铺满（首页介绍内容区豁免，允许居中并限制最大宽度以保障阅读排版），工作台两张卡片占满顶栏以下的全部空间。
+1. 设计令牌全部定义在 `src/styles/tokens.css`；组件与页面样式引用 CSS 变量，禁止在 TSX 中直接写明颜色、字体与阴影。样式按上表的分组存放，新页面在 `src/styles/features/` 下建目录并在 `src/styles/index.css` 登记导入；删除组件时同步删除其样式。
+2. 主题由 `ThemeProvider` 维护，`data-theme` 写在文档根元素；首屏主题由 `index.html` 的内联脚本在样式加载前设置，避免闪烁。主题设置键为 `ucourse_theme`，与配置存储分离。
+3. 启动加载由 `index.html` 内联 `#uc-static-boot` 与 `AppRoot` 的 `BootScreen` 两段无闪烁衔接完成：`index.html` 在脚本与样式到达前即刻呈现品牌光环与进度动画，React 挂载后移交 `BootScreen` 持续展示字体资源载入与登录态结算阶段，全部就绪并经过短暂平稳过渡后以景深模糊淡出进入内容，保障境外静态托管站点加载过程全程可见且无白屏。
+4. 复杂交互原语统一使用 `@base-ui/react` 的 Dialog、Select、Switch；按钮、输入、复选框使用原生语义。
+5. `MotionConfig reducedMotion="user"` 挂在应用入口，CSS 动画同时受 `prefers-reduced-motion` 降级。
+6. 长列表（课件树）一律经 `virtua` 渲染；主工作区与配置向导监控树共用 `src/ui/common/Tree.tsx` 的行结构。
+7. 刷课没有独立运行页：开始、停止、实时进度、活动日志与反刷课分段都在工作空间的右侧执行控制面板内完成；执行流程由 `usecases/runCourseware.ts` 负责，界面不承载协议调用。
+8. 课件树的编辑粒度覆盖课程、教材、章、节、页面五层：每层都有复选框，父级按后代页面数量呈现全选与半选；行尾删除按钮可以直接移除子树。
+9. 错误与警告经 `src/error/report.ts` 上报，在全局提示条呈现；需要复制的失败（接口异常、配置中断、刷课中断）使用 `ErrorOverlay`，展示接口、状态、时间与原始响应并提供复制错误与创建 Issue 两个动作。
+10. 站点选择由「下拉选择 + 管理按钮 + 站点弹层」组成；新增与编辑自定义站点必须填写名称、课程 API 地址、用户 API 地址，并给出地址预览与 http 地址提示。
+11. 品牌图形只有一个来源 `public/favicon.svg`：站点图标、侧栏、登录页与启动画面都引用这个文件，网页内不得再内嵌另一份品牌 SVG。
 
 ## 6. 代码规范
 
 1. 注释中文，术语与 identifier 保留英文；不要过度注释。
 2. 禁止 try-catch 包裹 import；一个库如果需要，必须直接 import。
-3. 界面状态一律订阅 store，禁止组件之间用事件文本或字符串匹配传递状态；业务阶段（如反刷课分段）经回调上报。
+3. 界面状态一律订阅 store，禁止组件之间用事件文本或字符串匹配传递状态；业务阶段与活动事件经回调上报。
