@@ -160,10 +160,55 @@ export const formatErrorDetail = (detail: AppErrorDetail): string => {
 const truncate = (text: string, maxLength: number): string =>
   text.length > maxLength ? `${text.slice(0, maxLength)}\n\n…内容过长，完整内容请使用复制按钮。` : text;
 
-/** 生成 GitHub 新建 Issue 的地址 */
+const stripQueryParams = (endpoint: string): string => {
+  try {
+    const parsed = new URL(endpoint);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return endpoint.split("?")[0];
+  }
+};
+
+/** 生成不含原始接口响应体的 GitHub Issue 正文，防止点击瞬间将潜在敏感响应发往第三方 */
+const formatIssueSummary = (detail: AppErrorDetail): string => {
+  const lines: string[] = [
+    "### UCourseAuto 网页版错误",
+    "",
+    `**${detail.title}**`,
+    "",
+    detail.message,
+    "",
+    `- 时间: ${formatTime(detail.time)}`,
+  ];
+  if (detail.endpoint !== undefined) {
+    lines.push(`- 接口路径: ${stripQueryParams(detail.endpoint)}`);
+  }
+  if (detail.status !== undefined) {
+    lines.push(`- HTTP 状态: ${detail.status}`);
+  }
+  if (detail.cause !== undefined) {
+    lines.push(`- 技术信息: ${detail.cause}`);
+  }
+  if (typeof navigator !== "undefined") {
+    lines.push(`- 浏览器: ${navigator.userAgent}`);
+  }
+  lines.push(
+    "",
+    "#### 原始响应（可选）",
+    "",
+    "如问题需要原始响应协助排查，请先在应用内点击「复制完整日志」或「复制响应体」，确认已抹除个人账号与凭据后再粘贴于此。",
+    "",
+    "#### 补充说明",
+    "",
+    "请在这里描述出现问题时正在进行的操作。",
+  );
+  return lines.join("\n");
+};
+
+/** 生成 GitHub 新建 Issue 的地址（不附带原始响应体） */
 export const buildIssueUrl = (detail: AppErrorDetail): string => {
   const url = new URL("https://github.com/ChinoKou/UCourseAuto/issues/new");
   url.searchParams.set("title", `[网页版] ${detail.title}`);
-  url.searchParams.set("body", truncate(formatErrorDetail(detail), 6000));
+  url.searchParams.set("body", truncate(formatIssueSummary(detail), 3000));
   return url.toString();
 };

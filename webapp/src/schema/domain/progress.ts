@@ -48,6 +48,37 @@ export interface RunProgress {
 /** 反刷课检测分段: 零时长段 → 检测触发 → 真实时长段。 */
 export type AntiDetectionStage = "zeroDuration" | "trigger" | "realDuration";
 
+/** 运行期实时活动事件级别 */
+export type RunActivityLevel = "info" | "success" | "warning" | "error";
+
+/** 运行期活动时间线条目 */
+export interface RunActivityEvent {
+  id: string;
+  timestamp: number;
+  level: RunActivityLevel;
+  title: string;
+  detail?: string;
+  sectionId?: number;
+}
+
+/** 节间冷却实时状态 */
+export interface CooldownState {
+  totalSeconds: number;
+  startedAtMs: number;
+}
+
+/** 运行中初始化或上报受阻的小节明细 */
+export interface FailedSectionRecord {
+  sectionKey: string;
+  sectionId: number;
+  sectionName: string;
+  chapterName: string;
+  textbookName: string;
+  courseName: string;
+  pageIds: number[];
+  cause: "initialize" | "upload";
+}
+
 /** 刷课进度的初始值: 课程总数由调用方给出, 其余计数从 0 开始。 */
 export const createRunProgress = (courseTotal: number): RunProgress => ({
   courseName: "",

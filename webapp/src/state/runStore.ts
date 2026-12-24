@@ -3,6 +3,9 @@ import { create } from "zustand";
 import type { AppErrorDetail } from "@/error/report";
 import type {
   AntiDetectionStage,
+  CooldownState,
+  FailedSectionRecord,
+  RunActivityEvent,
   RunProgress,
 } from "@/schema/domain/progress";
 
@@ -40,55 +43,48 @@ const INITIAL_PROGRESS: RunProgress = {
   completedSections: 0,
 };
 
+const MAX_ACTIVITY_EVENTS = 120;
+
 /** 运行 store 状态 */
 export interface RunStoreState {
-  /** 运行阶段 */
   phase: RunPhase;
-  /** 当前进度 */
   progress: RunProgress;
-  /** 停止标志, 触发后在最近的检查点退出循环 */
   stopRequested: boolean;
-  /** 反刷课检测分段进度, 未启用时为 null */
   antiDetectionStage: AntiDetectionStage | null;
-  /** 本次运行期间页面是否进入过后台 */
   backgrounded: boolean;
-  /** error 阶段的错误说明 */
   errorMessage: string | null;
-  /** error 阶段的错误详情, 供错误面板展示 */
   errorDetail: AppErrorDetail | null;
-  /** 本轮完成后的结果摘要(跳过项与失败上报数) */
   runSummary: RunResultSummary | null;
-  /** 当前勾选的待刷页面 ID 集合 */
   selectedPageIds: ReadonlySet<number>;
-  /** 本轮刷课锁定的目标页面 ID 集合 */
   targetPageIds: ReadonlySet<number>;
-  /** 开始运行并清空进度, 可记录本轮目标集合 */
+  /** 本轮运行开始时间戳(毫秒) */
+  startedAt: number | null;
+  /** 本轮运行结束时间戳(毫秒) */
+  endedAt: number | null;
+  /** 实时活动事件时间线(最新在最前) */
+  activityLog: ReadonlyArray<RunActivityEvent>;
+  /** 当前节间冷却状态 */
+  cooldown: CooldownState | null;
+  /** 本轮失败或跳过的小节清单 */
+  failedSections: ReadonlyArray<FailedSectionRecord>;
+  /** 最近刚完成的小节 ID, 用于树行反馈 */
+  lastCompletedSectionId: number | null;
   startRun: (targetIds?: ReadonlySet<number>) => void;
-  /** 请求停止: 仅在 running 与 stopping 阶段生效 */
   requestStop: () => void;
-  /** 运行结束(全部完成或停止后完成) */
   finishRun: (summary?: RunResultSummary) => void;
-  /** 运行失败, 携带错误详情 */
   failRun: (error: AppErrorDetail) => void;
-  /** 回到空闲并清空进度、停止标志与错误信息 */
   resetRun: () => void;
-  /** 账号切换: 清空运行状态、摘要与全部页面选择 */
   resetForAccountChange: () => void;
-  /** 更新进度 */
   updateProgress: (progress: RunProgress) => void;
-  /** 设置反刷课检测分段 */
   setAntiDetectionStage: (stage: AntiDetectionStage | null) => void;
-  /** 记录页面进入后台 */
   setBackgrounded: (backgrounded: boolean) => void;
-  /** 设置勾选的页面 ID 集合 */
+  pushActivity: (event: RunActivityEvent) => void;
+  setCooldown: (cooldown: CooldownState | null) => void;
+  addFailedSection: (record: FailedSectionRecord) => void;
   setSelectedPageIds: (ids: ReadonlySet<number>) => void;
-  /** 批量切换页面勾选状态 */
   togglePageIds: (ids: ReadonlyArray<number>, checked: boolean) => void;
-  /** 全选指定的所有页面 */
   selectAllPages: (allIds: ReadonlyArray<number>) => void;
-  /** 清空勾选 */
   clearSelectedPages: () => void;
-  /** 课件被删除后从勾选与本轮目标中移除这些页面 */
   forgetPageIds: (pageIds: ReadonlyArray<number>) => void;
 }
 
@@ -103,6 +99,12 @@ export const useRunStore = create<RunStoreState>()((set) => ({
   runSummary: null,
   selectedPageIds: new Set<number>(),
   targetPageIds: new Set<number>(),
+  startedAt: null,
+  endedAt: null,
+  activityLog: [],
+  cooldown: null,
+  failedSections: [],
+  lastCompletedSectionId: null,
   startRun: (targetIds) => {
     set((state) => ({
       phase: "running",
@@ -114,6 +116,12 @@ export const useRunStore = create<RunStoreState>()((set) => ({
       errorDetail: null,
       runSummary: null,
       targetPageIds: new Set(targetIds ?? state.selectedPageIds),
+      startedAt: Date.now(),
+      endedAt: null,
+      activityLog: [],
+      cooldown: null,
+      failedSections: [],
+      lastCompletedSectionId: null,
     }));
   },
   requestStop: () => {
@@ -128,10 +136,21 @@ export const useRunStore = create<RunStoreState>()((set) => ({
     });
   },
   finishRun: (summary) => {
-    set({ phase: "finished", runSummary: summary ?? null });
+    set({
+      phase: "finished",
+      runSummary: summary ?? null,
+      cooldown: null,
+      endedAt: Date.now(),
+    });
   },
   failRun: (error) => {
-    set({ phase: "error", errorMessage: error.message, errorDetail: error });
+    set({
+      phase: "error",
+      errorMessage: error.message,
+      errorDetail: error,
+      cooldown: null,
+      endedAt: Date.now(),
+    });
   },
   resetRun: () => {
     set({
@@ -144,6 +163,12 @@ export const useRunStore = create<RunStoreState>()((set) => ({
       errorDetail: null,
       runSummary: null,
       targetPageIds: new Set(),
+      startedAt: null,
+      endedAt: null,
+      activityLog: [],
+      cooldown: null,
+      failedSections: [],
+      lastCompletedSectionId: null,
     });
   },
   resetForAccountChange: () => {
@@ -158,6 +183,12 @@ export const useRunStore = create<RunStoreState>()((set) => ({
       runSummary: null,
       selectedPageIds: new Set<number>(),
       targetPageIds: new Set<number>(),
+      startedAt: null,
+      endedAt: null,
+      activityLog: [],
+      cooldown: null,
+      failedSections: [],
+      lastCompletedSectionId: null,
     });
   },
   updateProgress: (progress) => {
@@ -168,6 +199,26 @@ export const useRunStore = create<RunStoreState>()((set) => ({
   },
   setBackgrounded: (backgrounded) => {
     set({ backgrounded });
+  },
+  pushActivity: (event) => {
+    set((state) => ({
+      activityLog: [event, ...state.activityLog].slice(0, MAX_ACTIVITY_EVENTS),
+      lastCompletedSectionId:
+        event.level === "success" && event.sectionId !== undefined
+          ? event.sectionId
+          : state.lastCompletedSectionId,
+    }));
+  },
+  setCooldown: (cooldown) => {
+    set({ cooldown });
+  },
+  addFailedSection: (record) => {
+    set((state) => {
+      const filtered = state.failedSections.filter(
+        (item) => item.sectionKey !== record.sectionKey,
+      );
+      return { failedSections: [...filtered, record] };
+    });
   },
   setSelectedPageIds: (ids) => {
     set({ selectedPageIds: new Set(ids) });

@@ -309,7 +309,7 @@ describe("runCourseware 停止与视频行为", () => {
 
     const outcome = await runCourseware(makeRunPorts(script), runInput(course));
 
-    expect(outcome).toEqual({ status: "stopped" });
+    expect(outcome).toEqual({ status: "stopped", skippedSections: 0, failedUploads: 0 });
     expect(script.events).toEqual([
       "initialize:1011",
       "sync:real:1011",
@@ -320,6 +320,34 @@ describe("runCourseware 停止与视频行为", () => {
     expect(section1012.pages.every((page) => page.is_complete)).toBe(true);
     expect(section1013.pages.every((page) => page.is_complete)).toBe(false);
     expect(script.persistCalls).toHaveLength(2);
+  });
+
+  it("中途停止时保留此前已发生的跳过与上报失败统计", async () => {
+    const section1011 = makeSection(1011, [contentPage(1)]);
+    const section1012 = makeSection(1012, [contentPage(2)]);
+    const section1013 = makeSection(1013, [contentPage(3)]);
+    const course = makeCourse(301, [
+      makeTextbook(50101, [makeChapter(101, [section1011, section1012, section1013])]),
+    ]);
+    const script = makeScript();
+    let stopped = false;
+    script.initialize = (sectionId) => {
+      if (sectionId === 1011) {
+        return { ok: false, failure: { endpoint: "x", status: 500, raw: "", reason: "httpStatus" } };
+      }
+      return { ok: true, data: 1730000000 };
+    };
+    script.sync = (request) => {
+      if (request.itemid === 1012) {
+        stopped = true;
+      }
+      return { ok: true, data: true };
+    };
+    script.shouldStop = () => stopped;
+
+    const outcome = await runCourseware(makeRunPorts(script), runInput(course));
+
+    expect(outcome).toEqual({ status: "stopped", skippedSections: 1, failedUploads: 0 });
   });
 
   it("视频页并发上报观看行为, 每个视频等待 0.3 秒", async () => {

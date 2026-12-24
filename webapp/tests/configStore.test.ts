@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { createErrorDetail } from "@/error/report";
+import { buildIssueUrl, createErrorDetail } from "@/error/report";
 import { accountKeyOf, type ConfigModel } from "@/schema/domain/config";
 import { selectActiveUser, syncFromStorageEvent, useConfigStore } from "@/state/configStore";
+import { useRunStore } from "@/state/runStore";
 import { CONFIG_KEY, loadConfig } from "@/storage/configStorage";
 
 /** 内存版 Storage 实现, 供 store 写回与读取使用 */
@@ -477,6 +478,146 @@ describe("configStore 课件树", () => {
     expect(useConfigStore.getState().updateSettings({ sleep_time: 2 })).toBe(true);
     expect(useConfigStore.getState().config.sleep_time).toBe(2);
   });
+  it("expectedAccountKey 不匹配时拒绝跨账号课件写入", () => {
+    seedAccount("ulearning", "a", true);
+    seedAccount("ulearning", "b");
+    const keyA = accountKeyOf("ulearning", "a");
+    const keyB = accountKeyOf("ulearning", "b");
+
+    useConfigStore.getState().switchUser(keyB);
+    expect(
+      useConfigStore.getState().appendCourseware(
+        [{ course_id: 1, course_name: "A 的课程", class_id: 2, class_user_id: 3, textbooks: [] }],
+        keyA,
+      ),
+    ).toBe(false);
+    expect(selectActiveUser(useConfigStore.getState())?.courses).toEqual([]);
+  });
+
+  it("restoreCoursewareSnapshot 仅在账号、版本一致且空闲时生效", () => {
+    seedAccount("ulearning", "a", true);
+    seedAccount("ulearning", "b");
+    const keyA = accountKeyOf("ulearning", "a");
+    const keyB = accountKeyOf("ulearning", "b");
+
+    const makeCourseItem = (courseId: number, courseName: string) => ({
+      course_id: courseId,
+      course_name: courseName,
+      class_id: courseId * 10,
+      class_user_id: courseId * 100,
+      textbooks: [
+        {
+          textbook_id: courseId * 100 + 1,
+          textbook_name: `${courseName}教材`,
+          status: 1,
+          limit: 0,
+          chapters: [
+            {
+              chapter_id: courseId * 1000 + 1,
+              chapter_name: "第一章",
+              sections: [
+                {
+                  section_id: courseId * 10000 + 1,
+                  section_name: "第一节",
+                  pages: [
+                    {
+                      page_id: courseId * 100000 + 1,
+                      page_relation_id: courseId * 100000 + 1,
+                      page_name: "页面一",
+                      page_content_type: 5,
+                      is_complete: false,
+                      elements: [{ kind: "content" as const }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    const initialCourses = [
+      makeCourseItem(1, "课程一"),
+      makeCourseItem(2, "课程二"),
+    ];
+    useConfigStore.getState().replaceCourseware(initialCourses, keyA);
+    useConfigStore.getState().removeCourseware({ kind: "course", courseId: 1 }, keyA);
+    const versionAfterFirstDelete = useConfigStore.getState().coursewareVersion;
+
+    // 紧接着发生第二次删除后，旧撤销必须失效
+    useConfigStore.getState().removeCourseware({ kind: "course", courseId: 2 }, keyA);
+    expect(
+      useConfigStore
+        .getState()
+        .restoreCoursewareSnapshot(initialCourses, keyA, versionAfterFirstDelete),
+    ).toBe(false);
+    expect(selectActiveUser(useConfigStore.getState())?.courses).toEqual([]);
+
+    // 紧接最新版本号且空闲时撤销成功
+    const versionAfterSecondDelete = useConfigStore.getState().coursewareVersion;
+    const beforeSecond = [initialCourses[1]];
+    useRunStore.setState({ phase: "running" });
+    expect(
+      useConfigStore
+        .getState()
+        .restoreCoursewareSnapshot(beforeSecond, keyA, versionAfterSecondDelete),
+    ).toBe(false);
+    useRunStore.setState({ phase: "idle" });
+
+    expect(
+      useConfigStore
+        .getState()
+        .restoreCoursewareSnapshot(beforeSecond, keyA, versionAfterSecondDelete),
+    ).toBe(true);
+    expect(selectActiveUser(useConfigStore.getState())?.courses.map((c) => c.course_id)).toEqual([2]);
+
+    // 切换账号后禁止恢复到另一账号
+    const versionOnA = useConfigStore.getState().coursewareVersion;
+    useConfigStore.getState().switchUser(keyB);
+    expect(
+      useConfigStore.getState().restoreCoursewareSnapshot(initialCourses, keyA, versionOnA),
+    ).toBe(false);
+    expect(selectActiveUser(useConfigStore.getState())?.courses).toEqual([]);
+  });
+
+  it("runStore 失败小节列表按 sectionKey 区分不同课程下的相同 sectionId", () => {
+    useRunStore.getState().resetRun();
+    useRunStore.getState().addFailedSection({
+      sectionKey: "1/11/100",
+      sectionId: 100,
+      sectionName: "第一节",
+      chapterName: "第一章",
+      textbookName: "教材 A",
+      courseName: "课程 A",
+      pageIds: [1],
+      cause: "initialize",
+    });
+    useRunStore.getState().addFailedSection({
+      sectionKey: "2/22/100",
+      sectionId: 100,
+      sectionName: "第一节",
+      chapterName: "第一章",
+      textbookName: "教材 B",
+      courseName: "课程 B",
+      pageIds: [2],
+      cause: "upload",
+    });
+    expect(useRunStore.getState().failedSections).toHaveLength(2);
+    useRunStore.getState().addFailedSection({
+      sectionKey: "1/11/100",
+      sectionId: 100,
+      sectionName: "第一节",
+      chapterName: "第一章",
+      textbookName: "教材 A",
+      courseName: "课程 A",
+      pageIds: [1],
+      cause: "upload",
+    });
+    expect(useRunStore.getState().failedSections).toHaveLength(2);
+    expect(
+      useRunStore.getState().failedSections.find((item) => item.sectionKey === "1/11/100")?.cause,
+    ).toBe("upload");
+  });
 });
 
 describe("错误详情构造", () => {
@@ -492,5 +633,21 @@ describe("错误详情构造", () => {
     expect(second.id).toBe(first.id + 1);
     expect(first.time).toBeInstanceOf(Date);
     expect(first.endpoint).toBe("e");
+  });
+
+  it("buildIssueUrl 去除接口查询参数且不在 URL 中携带原始响应体", () => {
+    const detail = createErrorDetail({
+      title: "教材目录获取失败",
+      message: "响应结构不符",
+      endpoint: "https://courseapi.ulearning.cn/courses/1?token=secret-token&userId=99",
+      status: 200,
+      raw: '{"studentName":"机密姓名","authorization":"Bearer secret"}',
+    });
+    const url = buildIssueUrl(detail);
+    expect(url).toContain("https://github.com/");
+    expect(url).not.toContain("secret-token");
+    expect(url).not.toContain("userId=99");
+    expect(url).not.toContain("机密姓名");
+    expect(url).not.toContain("Bearer");
   });
 });

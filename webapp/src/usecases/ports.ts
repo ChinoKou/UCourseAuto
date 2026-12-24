@@ -13,6 +13,9 @@ import type { Site } from "@/schema/domain/site";
 import type {
   AntiDetectionStage,
   ConfigProgress,
+  CooldownState,
+  FailedSectionRecord,
+  RunActivityEvent,
   RunProgress,
 } from "@/schema/domain/progress";
 import type { ChapterContentResponse } from "@/schema/protocol/chapterContent";
@@ -42,6 +45,9 @@ export interface ConfigObserver {
 export interface RunObserver {
   onRunProgress(progress: RunProgress): void;
   onAntiDetectionStage(stage: AntiDetectionStage): void;
+  onActivity?: (event: RunActivityEvent) => void;
+  onCooldown?: (cooldown: CooldownState | null) => void;
+  onSectionFailed?: (record: FailedSectionRecord) => void;
 }
 
 export interface StopSignal {

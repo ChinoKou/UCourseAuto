@@ -73,6 +73,8 @@ export type SettingsPatch = Partial<
 export interface ConfigStoreState {
   /** 存储配置(users 内含各账号课件树) */
   config: ConfigModel;
+  /** 课件树与活跃账号变更版本号, 用于撤销恢复时的并发校验 */
+  coursewareVersion: number;
   /** 运行期间其他标签页改过配置, 本标签页的写回与变更被暂停 */
   configStale: boolean;
   /** 新增账号, 同账号键已存在时需要 overwrite 才会替换 */
@@ -98,13 +100,22 @@ export interface ConfigStoreState {
   /** 删除自定义站点, 被账号引用时就地抛出 */
   removeCustomSite: (id: string) => boolean;
   /** 活跃用户课件树整体替换 */
-  replaceCourseware: (courses: ModelCourse[]) => boolean;
+  replaceCourseware: (courses: ModelCourse[], expectedAccountKey?: string) => boolean;
   /** 合并追加新课件树到活跃用户中, 不置换已有课程 */
-  appendCourseware: (incoming: ModelCourse[]) => boolean;
+  appendCourseware: (incoming: ModelCourse[], expectedAccountKey?: string) => boolean;
   /** 删除指定课程、教材、章、节或页面 */
-  removeCourseware: (target: Parameters<typeof removeCoursewareTree>[1]) => boolean;
+  removeCourseware: (
+    target: Parameters<typeof removeCoursewareTree>[1],
+    expectedAccountKey?: string,
+  ) => boolean;
   /** 删除指定 id 的页面并逐层剔除空容器 */
-  removePages: (pageIds: number[]) => boolean;
+  removePages: (pageIds: number[], expectedAccountKey?: string) => boolean;
+  /** 仅在账号、版本号匹配且未处于运行中时恢复课件快照(供撤销使用) */
+  restoreCoursewareSnapshot: (
+    snapshot: ModelCourse[],
+    expectedAccountKey: string,
+    expectedVersion: number,
+  ) => boolean;
   /** 配置载入异常详情, 用于向用户呈现重置提示横幅 */
   loadError: { title: string; message: string; versionMismatch: boolean } | null;
   /** 重置本地配置为默认版本 */
@@ -172,6 +183,7 @@ const initialConfigState = loadConfigWithStatus();
 export const useConfigStore = create<ConfigStoreState>()(
   immer((set, get) => ({
     config: initialConfigState.config,
+    coursewareVersion: 0,
     configStale: false,
     loadError:
       initialConfigState.error !== null
@@ -190,6 +202,7 @@ export const useConfigStore = create<ConfigStoreState>()(
       lastPersistedJson = readConfigJson();
       set((state) => {
         state.config = fresh;
+        state.coursewareVersion += 1;
         state.loadError = null;
         state.configStale = false;
       });
@@ -234,6 +247,9 @@ export const useConfigStore = create<ConfigStoreState>()(
         if (input.activate) {
           state.config.active_user = key;
         }
+        if (input.activate || index !== -1) {
+          state.coursewareVersion += 1;
+        }
       });
       writeBack(get().config);
       if (input.activate) {
@@ -274,6 +290,7 @@ export const useConfigStore = create<ConfigStoreState>()(
           if (state.config.active_user === accountKey) {
             state.config.active_user = nextKey;
           }
+          state.coursewareVersion += 1;
         }
       });
       writeBack(get().config);
@@ -308,6 +325,7 @@ export const useConfigStore = create<ConfigStoreState>()(
         target.token = input.token;
         if (input.activate) {
           state.config.active_user = key;
+          state.coursewareVersion += 1;
         }
       });
       writeBack(get().config);
@@ -358,6 +376,7 @@ export const useConfigStore = create<ConfigStoreState>()(
         if (state.config.active_user === accountKey) {
           state.config.active_user = "";
         }
+        state.coursewareVersion += 1;
       });
       writeBack(get().config);
       if (wasActive) {
@@ -377,6 +396,7 @@ export const useConfigStore = create<ConfigStoreState>()(
       }
       set((state) => {
         state.config.active_user = accountKey;
+        state.coursewareVersion += 1;
       });
       writeBack(get().config);
       resetForAccountChange();
@@ -388,6 +408,7 @@ export const useConfigStore = create<ConfigStoreState>()(
       }
       set((state) => {
         state.config.active_user = "";
+        state.coursewareVersion += 1;
       });
       writeBack(get().config);
       resetForAccountChange();
@@ -477,18 +498,31 @@ export const useConfigStore = create<ConfigStoreState>()(
       writeBack(get().config);
       return true;
     },
-    replaceCourseware: (courses) => {
+    replaceCourseware: (courses, expectedAccountKey) => {
+      if (
+        expectedAccountKey !== undefined &&
+        get().config.active_user !== expectedAccountKey
+      ) {
+        return false;
+      }
       if (!assertConfigFresh()) {
         return false;
       }
       set((state) => {
         // immer 会冻结写入状态的对象, 复制后接管, 调用方持有的工作树保持可写
         requireActiveUser(state).courses = cloneCourses(courses);
+        state.coursewareVersion += 1;
       });
       writeBack(get().config);
       return true;
     },
-    appendCourseware: (incoming) => {
+    appendCourseware: (incoming, expectedAccountKey) => {
+      if (
+        expectedAccountKey !== undefined &&
+        get().config.active_user !== expectedAccountKey
+      ) {
+        return false;
+      }
       if (!assertConfigFresh()) {
         return false;
       }
@@ -499,26 +533,62 @@ export const useConfigStore = create<ConfigStoreState>()(
       const merged = mergeCourses(activeUser.courses, incoming);
       set((state) => {
         requireActiveUser(state).courses = merged;
+        state.coursewareVersion += 1;
       });
       writeBack(get().config);
       return true;
     },
-    removeCourseware: (target) => {
+    removeCourseware: (target, expectedAccountKey) => {
+      if (
+        expectedAccountKey !== undefined &&
+        get().config.active_user !== expectedAccountKey
+      ) {
+        return false;
+      }
       if (!assertConfigFresh()) {
         return false;
       }
       set((state) => {
         removeCoursewareTree(requireActiveUser(state).courses, target);
+        state.coursewareVersion += 1;
       });
       writeBack(get().config);
       return true;
     },
-    removePages: (pageIds) => {
+    removePages: (pageIds, expectedAccountKey) => {
+      if (
+        expectedAccountKey !== undefined &&
+        get().config.active_user !== expectedAccountKey
+      ) {
+        return false;
+      }
       if (!assertConfigFresh()) {
         return false;
       }
       set((state) => {
         removePageIds(requireActiveUser(state).courses, new Set(pageIds));
+        state.coursewareVersion += 1;
+      });
+      writeBack(get().config);
+      return true;
+    },
+    restoreCoursewareSnapshot: (snapshot, expectedAccountKey, expectedVersion) => {
+      const phase = useRunStore.getState().phase;
+      if (phase === "running" || phase === "stopping") {
+        return false;
+      }
+      if (
+        get().config.active_user !== expectedAccountKey ||
+        get().coursewareVersion !== expectedVersion
+      ) {
+        return false;
+      }
+      if (!assertConfigFresh()) {
+        return false;
+      }
+      set((state) => {
+        requireActiveUser(state).courses = cloneCourses(snapshot);
+        state.coursewareVersion += 1;
       });
       writeBack(get().config);
       return true;
@@ -539,7 +609,11 @@ export const syncFromStorageEvent = (newValue: string | null): void => {
   try {
     const config = newValue === null ? createDefaultConfig() : parseConfigJson(newValue);
     lastPersistedJson = newValue;
-    useConfigStore.setState({ config, loadError: null });
+    useConfigStore.setState((state) => ({
+      config,
+      loadError: null,
+      coursewareVersion: state.coursewareVersion + 1,
+    }));
     resetForAccountChange();
   } catch (error) {
     reportError({

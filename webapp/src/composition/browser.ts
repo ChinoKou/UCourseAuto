@@ -76,6 +76,15 @@ export const runPorts: RunPorts = {
     onAntiDetectionStage: (stage) => {
       useRunStore.getState().setAntiDetectionStage(stage);
     },
+    onActivity: (event) => {
+      useRunStore.getState().pushActivity(event);
+    },
+    onCooldown: (cooldown) => {
+      useRunStore.getState().setCooldown(cooldown);
+    },
+    onSectionFailed: (record) => {
+      useRunStore.getState().addFailedSection(record);
+    },
   },
   persist: (courses) => {
     // 其他标签页在运行期间改过配置时跳过写回, 避免用旧快照覆盖

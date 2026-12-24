@@ -15,17 +15,18 @@ import {
   type RunCoursewareInput,
   type RunPorts,
 } from "@/usecases/ports";
+import {
+  buildFailedSectionRecord,
+  emitRunActivity,
+  reportFailedSection,
+  sleepWithCooldown,
+} from "@/usecases/runTelemetry";
 
 /**
  * 刷课执行: 取当前用户姓名后逐课程逐教材逐章逐节处理。
  * 反刷课检测开启时, 每个教材先以零时长段上报, 触发平台检测后再上报真实时长。
- * 停止检查点位于每节开始前、每个页面处理前与每次重试等待前。
- *
- * input.courses 是调用方提供的工作树, 执行过程中就地标记完成并剔除空容器;
- * 写回经 ports.persist 交给写回方, 写回方复制后接管, 工作树始终保持可写。
  */
 
-/** 单个节的上报结局 */
 export type RunOutcome =
   | {
       status: "completed";
@@ -33,19 +34,20 @@ export type RunOutcome =
       skippedSections: number;
       failedUploads: number;
     }
-  | { status: "stopped" }
+  | {
+      status: "stopped";
+      skippedSections: number;
+      failedUploads: number;
+    }
   | { status: "failed"; error: AppErrorDetail };
 
-/** 节最终失败的环节: 初始化失败或上报失败 */
 export type { SectionFailureCause };
 
-/** 单次运行内的计数器 */
 interface RunCounter {
   stopped: boolean;
   failedSections: Map<string, SectionFailureCause>;
 }
 
-/** 单个节的上报结局 */
 type UploadOutcome = "success" | "failed" | "stopped";
 
 export async function runCourseware(
@@ -61,6 +63,7 @@ export async function runCourseware(
     return { status: "failed", error: errorFromFailure("获取用户信息失败", userResult.failure) };
   }
   const userName = userResult.data.name;
+  emitRunActivity(ports.observer, "info", `开始执行学习任务`, `操作账号：${userName}`);
 
   const progress = createRunProgress(input.courses.length);
   const report = (): void => {
@@ -84,7 +87,6 @@ export async function runCourseware(
     phase: StudyPhase,
   ): Promise<UploadOutcome> => {
     for (let retry = 0; ; retry += 1) {
-      // 每次尝试重新构造上报体, 随机值随之重新生成
       const request = buildSyncStudyRecordRequest(
         section,
         studyStartTime,
@@ -94,14 +96,12 @@ export async function runCourseware(
         { randint: ports.randint, uniform: ports.uniform, now: ports.now },
       );
       const synced = await ports.syncStudyRecord(input.site, input.token, request);
-
       if (synced.ok) {
         return "success";
       }
       if (checkStop()) {
         return "stopped";
       }
-      // 累计 3 次重试(共 4 次尝试)后跳过该节
       if (retry >= 3) {
         return "failed";
       }
@@ -127,8 +127,6 @@ export async function runCourseware(
         if (reportablePages.length === 0) {
           continue;
         }
-
-        // 检查点: 每节开始前
         if (checkStop()) {
           return;
         }
@@ -141,32 +139,28 @@ export async function runCourseware(
         progress.pageTotal = reportablePages.length;
         report();
 
-        const sectionKey = sectionKeyOf(
-          course.course_id,
-          textbook.textbook_id,
-          section.section_id,
-        );
-
+        const sectionKey = sectionKeyOf(course.course_id, textbook.textbook_id, section.section_id);
         const initialized = await ports.initializeSectionRecord(
           input.site,
           input.token,
           section.section_id,
         );
-        // 初始化失败或返回 0 都按该节不可上报处理
         if (!initialized.ok || initialized.data === 0) {
           if (phase === "realDuration") {
             counter.failedSections.set(sectionKey, "initialize");
+            reportFailedSection(
+              ports.observer,
+              buildFailedSectionRecord(sectionKey, course, textbook, chapter, section, reportablePages, "initialize"),
+            );
           }
           continue;
         }
 
         if (phase === "realDuration") {
           for (const [pageIndex, page] of reportablePages.entries()) {
-            // 检查点: 每页处理前
             if (checkStop()) {
               return;
             }
-
             progress.pageName = page.page_name;
             progress.pageIndex = pageIndex + 1;
             report();
@@ -174,7 +168,6 @@ export async function runCourseware(
             if (page.page_content_type !== 6) {
               continue;
             }
-
             const videoElements = page.elements.filter((element) => element.kind === "video");
             const videoResults = await Promise.all(
               videoElements.map(async (element) => ({
@@ -198,8 +191,6 @@ export async function runCourseware(
                 `${failedVideoIds.length} 个视频的观看行为上报失败: ${failedVideoIds.join("、")}。学习记录仍会照常上报。`,
               );
             }
-
-            // 视频元素间隔 0.3 秒
             for (const element of videoElements) {
               void element;
               await ports.sleep(0.3);
@@ -218,22 +209,28 @@ export async function runCourseware(
 
         if (phase === "realDuration") {
           if (uploaded === "success") {
-            // 真实时长段上报成功: 标记可上报页面完成并立即写回完整树
             for (const page of reportablePages) {
               page.is_complete = true;
             }
             counter.failedSections.delete(sectionKey);
             progress.completedSections += 1;
             ports.persist(input.courses);
+            emitRunActivity(
+              ports.observer,
+              "success",
+              `${section.section_name} 已完成`,
+              `${reportablePages.length} 个页面上报成功 · ${chapter.chapter_name}`,
+              section.section_id,
+            );
             report();
           } else {
             counter.failedSections.set(sectionKey, "upload");
+            reportFailedSection(
+              ports.observer,
+              buildFailedSectionRecord(sectionKey, course, textbook, chapter, section, reportablePages, "upload"),
+            );
           }
-        }
-
-        // 节间冷却(仅真实时长段)
-        if (phase === "realDuration") {
-          await ports.sleep(input.sectionCooldown);
+          await sleepWithCooldown(ports.observer, ports.sleep, input.sectionCooldown);
         }
       }
     }
@@ -251,38 +248,40 @@ export async function runCourseware(
       report();
 
       if (input.antiDetection) {
-        // 第一段以零时长上报, 短路平台的刷课检测
         ports.observer.onAntiDetectionStage("zeroDuration");
+        emitRunActivity(ports.observer, "info", `进入零时长预报阶段`, textbook.textbook_name);
         await runTextbook(course, textbook, "zeroDuration");
         if (counter.stopped) {
-          return { status: "stopped" };
+          emitRunActivity(ports.observer, "info", "已安全停止任务");
+          return { status: "stopped", ...summarizeSectionFailures(counter.failedSections) };
         }
 
-        // 调用检测接口触发平台的刷课检测
         ports.observer.onAntiDetectionStage("trigger");
+        emitRunActivity(ports.observer, "info", `触发平台检测`, textbook.textbook_name);
         const detection = await ports.triggerTextbookDetection(
           input.site,
           input.token,
           course.course_id,
           textbook.textbook_id,
         );
-        // 检测失败只提示, 真实时长段照常进行
         if (!detection.ok) {
           reportWarning("平台检测没有通过", describeFailure(detection.failure));
+          emitRunActivity(ports.observer, "warning", "平台检测未通过，继续执行时长同步");
         }
         ports.observer.onAntiDetectionStage("realDuration");
+        emitRunActivity(ports.observer, "info", `进入完整时长写回阶段`, textbook.textbook_name);
       }
 
-      // 上报真实学习时长
       await runTextbook(course, textbook, "realDuration");
       if (counter.stopped) {
-        return { status: "stopped" };
+        emitRunActivity(ports.observer, "info", "已安全停止任务");
+        return { status: "stopped", ...summarizeSectionFailures(counter.failedSections) };
       }
     }
   }
 
-  // 运行结束直接写回包含最新完成状态的课件树, 不执行物理删除
   ports.persist(input.courses);
+  emitRunActivity(ports.observer, "success", "本轮学习任务执行完毕");
 
   return {
     status: "completed",

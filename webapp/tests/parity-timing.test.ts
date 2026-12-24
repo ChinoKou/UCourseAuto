@@ -173,7 +173,7 @@ describe("运行时序", () => {
       structuredClone(input),
     );
 
-    expect(result).toEqual({ status: "stopped" });
+    expect(result).toEqual({ status: "stopped", skippedSections: 0, failedUploads: 0 });
     expect(log.events).toEqual(["初始化:1011", "上报:1011", "写回"]);
   });
 
@@ -192,7 +192,7 @@ describe("运行时序", () => {
       courses: [videoCourse],
     });
 
-    expect(result).toEqual({ status: "stopped" });
+    expect(result).toEqual({ status: "stopped", skippedSections: 0, failedUploads: 0 });
     expect(log.events).toEqual(["初始化:1011"]);
   });
 
@@ -203,7 +203,7 @@ describe("运行时序", () => {
       structuredClone(input),
     );
 
-    expect(result).toEqual({ status: "stopped" });
+    expect(result).toEqual({ status: "stopped", skippedSections: 0, failedUploads: 0 });
     expect(log.events.filter((event) => event === "上报:1011")).toHaveLength(1);
     expect(log.sleeps).toEqual([]);
   });
